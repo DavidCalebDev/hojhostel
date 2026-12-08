@@ -6,7 +6,7 @@ import { generateQrMatrix } from "@/lib/qr";
 
 export default function AdminQrPage() {
   const [origin, setOrigin] = useState("https://www.hojhostel.com");
-  const [mode, setMode] = useState<"express" | "new" | "renew">("express");
+  const [mode, setMode] = useState<"express" | "new" | "renew" | "guest">("express");
   const [listings, setListings] = useState<any[]>([]);
   const [selectedListingId, setSelectedListingId] = useState("");
   const [copied, setCopied] = useState(false);
@@ -27,7 +27,8 @@ export default function AdminQrPage() {
     const params = new URLSearchParams();
     params.set("qr", "1");
     if (mode === "renew") params.set("mode", "renew");
-    if (selectedListingId) params.set("listingId", selectedListingId);
+    else if (mode === "guest") params.set("mode", "guest");
+    if (mode !== "guest" && selectedListingId) params.set("listingId", selectedListingId);
     return `${origin}/book?${params.toString()}`;
   }, [origin, mode, selectedListingId]);
 
@@ -97,7 +98,7 @@ export default function AdminQrPage() {
             <label className="block text-xs font-bold uppercase tracking-wider text-[#111111] mb-2">
               QR Destination Mode
             </label>
-            <div className="grid grid-cols-3 gap-2">
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
               <button
                 type="button"
                 onClick={() => setMode("express")}
@@ -130,6 +131,17 @@ export default function AdminQrPage() {
                 }`}
               >
                 New Booking
+              </button>
+              <button
+                type="button"
+                onClick={() => setMode("guest")}
+                className={`py-2.5 px-3 rounded-xl border text-xs font-bold transition ${
+                  mode === "guest"
+                    ? "bg-[#111111] border-[#111111] text-white"
+                    : "bg-[#f7f1ea] border-[#ddd3c6] text-[#1c1917]"
+                }`}
+              >
+                Guest Sign-In
               </button>
             </div>
           </div>
@@ -198,11 +210,16 @@ export default function AdminQrPage() {
             House of Jesse Hostel
           </div>
           <h2 className="font-display text-3xl font-bold tracking-tight text-[#111111] mb-2">
-            {mode === "renew" ? "Scan to Renew Your Stay" : "Scan to Book or Renew"}
+            {mode === "renew"
+              ? "Scan to Renew Your Stay"
+              : mode === "guest"
+              ? "Scan to Register as a Guest"
+              : "Scan to Book or Renew"}
           </h2>
           <p className="text-[#57534e] text-sm mb-6 max-w-sm mx-auto">
-            Point your phone camera here to reserve a bed space or extend your stay in 3 quick
-            clicks.
+            {mode === "guest"
+              ? "Visiting a resident? Point your phone camera here to sign in at reception."
+              : "Point your phone camera here to reserve a bed space or extend your stay in 3 quick clicks."}
           </p>
 
           <div className="inline-block p-5 bg-white rounded-2xl border-2 border-[#ddd3c6] shadow-inner mb-6">
@@ -239,12 +256,16 @@ export default function AdminQrPage() {
               Open camera
             </div>
             <div>
-              <strong className="block text-[#111111] text-sm">2. Choose</strong>
-              New or Extend
+              <strong className="block text-[#111111] text-sm">
+                {mode === "guest" ? "2. Enter" : "2. Choose"}
+              </strong>
+              {mode === "guest" ? "Name & Host" : "New or Extend"}
             </div>
             <div>
-              <strong className="block text-[#111111] text-sm">3. Confirm</strong>
-              3% VIP on 5+
+              <strong className="block text-[#111111] text-sm">
+                {mode === "guest" ? "3. Submit" : "3. Confirm"}
+              </strong>
+              {mode === "guest" ? "Signed in" : "3% VIP on 5+"}
             </div>
           </div>
         </div>

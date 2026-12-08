@@ -356,3 +356,42 @@ export async function PATCH(
     return NextResponse.json({ error: "Internal server error" }, { status: 500 });
   }
 }
+
+export async function DELETE(
+  request: Request,
+  { params }: { params: { id: string } }
+) {
+  try {
+    const session = await getServerSession(authOptions);
+    if (!session || (session.user.role !== "ADMIN" && session.user.role !== "SUPER_ADMIN")) {
+      return NextResponse.json({ error: "Unauthorized" }, { status: 403 });
+    }
+
+    const booking = await prisma.booking.findUnique({
+      where: { id: params.id },
+      include: {
+        residents: {
+          where: { status: { in: ["ACTIVE", "OVERDUE"] } },
+          select: { id: true },
+        },
+      },
+    });
+
+    if (!booking) {
+      return NextResponse.json({ error: "Booking not found" }, { status: 404 });
+    }
+
+    if (booking.residents.length > 0) {
+      return NextResponse.json(
+        { error: "Cannot delete a booking linked to an active resident. Cancel or check out first." },
+        { status: 400 }
+      );
+    }
+
+    await prisma.booking.delete({ where: { id: params.id } });
+    return NextResponse.json({ message: "Booking deleted" });
+  } catch (error) {
+    console.error("[Booking DELETE] Error:", error);
+    return NextResponse.json({ error: "Internal server error" }, { status: 500 });
+  }
+}

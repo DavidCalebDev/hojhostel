@@ -3,6 +3,7 @@ import { getServerSession } from "next-auth/next";
 import { authOptions } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { isIpRateLimited } from "@/lib/rate-limit";
+import { sendTelegramNotification } from "@/lib/email";
 
 export const dynamic = "force-dynamic";
 
@@ -59,6 +60,14 @@ export async function POST(request: Request) {
         hostName: hostName.slice(0, 120),
       },
     });
+
+    try {
+      await sendTelegramNotification(
+        `👋 <b>New Guest Sign-In</b>\n<b>Guest:</b> ${visit.guestName}\n<b>Visiting (Host):</b> ${visit.hostName}`
+      );
+    } catch {
+      // Non-blocking alert
+    }
 
     return NextResponse.json(visit, { status: 201 });
   } catch (error) {

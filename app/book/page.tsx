@@ -12,10 +12,13 @@ import {
   Search,
   Award,
   UserCheck,
+  UserPlus,
   ShieldCheck,
   ArrowRight,
+  Calendar,
 } from "lucide-react";
 import BookingQr from "@/components/BookingQr";
+import { calculateDueDate } from "@/lib/due-date";
 
 const REFERRAL_OPTIONS = [
   "Google",
@@ -73,9 +76,17 @@ export default function BookPage() {
   } | null>(null);
   const [error, setError] = useState("");
 
-  // Mode: "NEW" vs "RENEWAL" (QR 3-click flow)
-  const [mode, setMode] = useState<"NEW" | "RENEWAL">("NEW");
+  // Mode: "NEW" vs "RENEWAL" vs "GUEST"
+  const [mode, setMode] = useState<"NEW" | "RENEWAL" | "GUEST">("NEW");
   const [isQrEntry, setIsQrEntry] = useState(false);
+
+  // Guest visit registration state (2-field reception sign-in)
+  const [guestForm, setGuestForm] = useState({ guestName: "", hostName: "" });
+  const [guestLoading, setGuestLoading] = useState(false);
+  const [guestError, setGuestError] = useState("");
+  const [guestSuccess, setGuestSuccess] = useState<{ guestName: string; hostName: string } | null>(
+    null
+  );
 
   // Returning resident lookup
   const [lookupQuery, setLookupQuery] = useState("");
@@ -119,6 +130,8 @@ export default function BookPage() {
 
     if (qr === "1" || qr === "true") setIsQrEntry(true);
     if (paramMode === "renew") setMode("RENEWAL");
+    else if (paramMode === "guest") setMode("GUEST");
+
     if (listingId || checkInDate) {
       setForm((prev) => ({
         ...prev,
@@ -232,6 +245,50 @@ export default function BookPage() {
   const discountAmount = loyaltyEligible ? Math.round(roundedRaw * 0.03) : 0;
   const finalPrice = Math.max(0, roundedRaw - discountAmount);
 
+  // Live Estimated Due / Check-Out Date Preview
+  const estimatedDueDateStr = (() => {
+    if (!form.checkInDate) return "";
+    const parsedCheckIn = new Date(form.checkInDate);
+    if (Number.isNaN(parsedCheckIn.getTime())) return "";
+
+    let baseDate = parsedCheckIn;
+    if (mode === "RENEWAL" && lookupData?.currentStay?.dueDate) {
+      const currentDue = new Date(lookupData.currentStay.dueDate);
+      if (!Number.isNaN(currentDue.getTime()) && currentDue > new Date()) {
+        baseDate = currentDue;
+      }
+    }
+    return calculateDueDate(baseDate, form.duration, count).toDateString();
+  })();
+
+  const handleGuestSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setGuestLoading(true);
+    setGuestError("");
+
+    try {
+      const res = await fetch("/api/guests", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(guestForm),
+      });
+
+      const data = await res.json();
+      if (!res.ok) {
+        setGuestError(data.error || "Unable to submit guest registration.");
+        setGuestLoading(false);
+        return;
+      }
+
+      setGuestSuccess({ guestName: data.guestName, hostName: data.hostName });
+      setGuestForm({ guestName: "", hostName: "" });
+    } catch {
+      setGuestError("An unexpected error occurred. Please try again.");
+    } finally {
+      setGuestLoading(false);
+    }
+  };
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
 
@@ -296,7 +353,7 @@ export default function BookPage() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           ...form,
-          bookingType: mode,
+          bookingType: mode === "RENEWAL" ? "RENEWAL" : "NEW",
           existingResidentId: lookupData?.residentId || undefined,
           roomId: lookupData?.currentStay?.roomId || undefined,
           referralSource: mode === "NEW" ? combinedReferral : "Returning Resident (QR/Extend)",
@@ -316,7 +373,7 @@ export default function BookPage() {
 
       setSuccess({
         id: data.id,
-        bookingType: mode,
+        bookingType: mode === "RENEWAL" ? "RENEWAL" : "NEW",
         discountApplied: data.discountApplied || discountAmount,
         totalPrice: data.totalPrice || finalPrice,
       });
@@ -329,6 +386,7 @@ export default function BookPage() {
   const todayStr = new Date().toISOString().split("T")[0];
 
   if (success) {
+    const refCode = success.id.substring(success.id.length - 8).toUpperCase();
     return (
       <div className="mx-auto w-[min(1200px,100%-2rem)] py-14">
         <div className="bg-white border border-[#ddd3c6] rounded-2xl p-10 max-w-lg mx-auto text-center shadow-sm">
@@ -340,9 +398,7 @@ export default function BookPage() {
           </h1>
           <div className="inline-block bg-[#f7f1ea] border border-[#ddd3c6] rounded-xl px-4 py-2 mb-4">
             <span className="text-[#57534e] text-sm">Reference: </span>
-            <strong className="text-[#111111] font-mono tracking-wider font-bold">
-              {success.id.substring(success.id.length - 8).toUpperCase()}
-            </strong>
+            <strong className="text-[#111111] font-mono tracking-wider font-bold">{refCode}</strong>
           </div>
           {success.discountApplied > 0 && (
             <div className="mb-4 px-4 py-2.5 rounded-xl bg-[#FFF6E5] border border-[#FFD166] text-[#854400] text-sm font-semibold">
@@ -375,7 +431,9 @@ export default function BookPage() {
               </button>
             )}
             <Link
-              href={`https://wa.me/${whatsapp.replace(/\D/g, "")}`}
+              href={`https://wa.me/${whatsapp.replace(/\D/g, "")}?text=${encodeURIComponent(
+                `Hello HOJ Hostel, I just submitted booking #${refCode}.`
+              )}`}
               target="_blank"
               className="px-6 py-3 rounded-full bg-[#FF5A00] hover:bg-[#FFB400] text-[#000000] font-bold text-sm transition-colors"
             >
@@ -393,19 +451,25 @@ export default function BookPage() {
       <div className="mb-8">
         {isQrEntry && (
           <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-[#111111] text-[#FF5A00] text-xs font-bold mb-3">
-            <QrCode size={14} /> Express QR Check-In &amp; Renewal (3 Clicks)
+            <QrCode size={14} /> Express QR Check-In, Renewal &amp; Guest Sign-In
           </div>
         )}
         <h1 className="font-display text-4xl text-[#111111] tracking-tight mb-2">
-          {mode === "RENEWAL" ? "Extend / Renew Your Stay" : "Book Your Space"}
+          {mode === "RENEWAL"
+            ? "Extend / Renew Your Stay"
+            : mode === "GUEST"
+            ? "Guest Registration"
+            : "Book Your Space"}
         </h1>
         <p className="text-[#57534e] mb-6">
           {mode === "RENEWAL"
             ? "Returning resident? Look up your phone or email to renew in seconds — no ID re-upload needed."
-            : "Submit a new booking request or switch to Extend Stay if you are already a resident."}
+            : mode === "GUEST"
+            ? "Visiting a resident at House of Jesse Hostel? Sign in below with your name and host."
+            : "Submit a new booking request, extend your current stay, or register as a visiting guest."}
         </p>
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 max-w-2xl">
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 max-w-4xl">
           <button
             type="button"
             onClick={() => {
@@ -472,454 +536,606 @@ export default function BookPage() {
               className={mode === "RENEWAL" ? "text-[#FF5A00]" : "text-[#57534e]"}
             />
           </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              setMode("GUEST");
+              setGuestError("");
+            }}
+            className={`text-left p-4 rounded-2xl border transition-all flex items-center justify-between ${
+              mode === "GUEST"
+                ? "bg-[#111111] text-white border-[#111111] shadow-md"
+                : "bg-white text-[#1c1917] border-[#ddd3c6] hover:border-[#111111]"
+            }`}
+          >
+            <div>
+              <span
+                className={`block font-bold text-base ${
+                  mode === "GUEST" ? "text-white" : "text-[#111111]"
+                }`}
+              >
+                3. Guest Sign-In
+              </span>
+              <span
+                className={`text-xs ${mode === "GUEST" ? "text-[#e9e2d6]" : "text-[#57534e]"}`}
+              >
+                Visiting a resident? Register here
+              </span>
+            </div>
+            <UserPlus
+              size={18}
+              className={mode === "GUEST" ? "text-[#FF5A00]" : "text-[#57534e]"}
+            />
+          </button>
         </div>
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
         <div className="lg:col-span-2 space-y-6">
-          {/* Returning Resident Lookup Bar */}
-          <div className="bg-white border border-[#ddd3c6] rounded-2xl p-6 shadow-sm">
-            <div className="flex items-center gap-2 text-sm font-bold text-[#111111] mb-3">
-              <UserCheck size={18} className="text-[#E04600]" />
-              {mode === "RENEWAL"
-                ? "Step 1: Find Your Existing Stay"
-                : "Booked with us before? Auto-fill your details"}
-            </div>
-            <div className="flex flex-col sm:flex-row gap-3">
-              <input
-                type="text"
-                value={lookupQuery}
-                onChange={(e) => setLookupQuery(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === "Enter") {
-                    e.preventDefault();
-                    performLookup();
-                  }
-                }}
-                placeholder="Enter Phone Number (e.g. 08012345678), Email, or Booking Ref"
-                className="flex-1 bg-[#f7f1ea] border border-[#ddd3c6] rounded-xl px-4 py-3 text-sm text-[#1c1917] font-medium placeholder:text-[#6B625A]/75 focus:outline-none focus:border-[#111111]"
-              />
-              <button
-                type="button"
-                onClick={() => performLookup()}
-                disabled={lookingUp || !lookupQuery.trim()}
-                className="px-6 py-3 rounded-xl bg-[#111111] hover:bg-[#000000] text-white font-semibold text-sm flex items-center justify-center gap-2 disabled:opacity-50 transition-colors"
-              >
-                <Search size={16} /> {lookingUp ? "Searching..." : "Auto-Fill"}
-              </button>
-            </div>
-
-            {lookupError && (
-              <p className="text-xs text-red-700 font-medium mt-2.5">{lookupError}</p>
-            )}
-
-            {lookupData?.found && (
-              <div className="mt-4 p-4 rounded-xl bg-[#FFF6E5] border border-[#FFD166] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                <div>
-                  <p className="text-sm font-bold text-[#653300] flex items-center gap-1.5">
-                    <ShieldCheck size={16} className="text-[#E04600]" /> Welcome back,{" "}
-                    {lookupData.name}!
-                  </p>
-                  <p className="text-xs text-[#854400] mt-1 font-medium">
-                    {lookupData.currentStay
-                      ? `${lookupData.currentStay.houseName} — ${
-                          lookupData.currentStay.listingTitle
-                        }${
-                          lookupData.currentStay.roomNumber
-                            ? ` (${lookupData.currentStay.roomNumber})`
-                            : ""
-                        }`
-                      : "Previous booking details loaded."}
-                    {lookupData.currentStay?.dueDate &&
-                      ` · Current Due: ${new Date(
-                        lookupData.currentStay.dueDate
-                      ).toDateString()}`}
-                  </p>
+          {mode === "GUEST" ? (
+            guestSuccess ? (
+              <div className="bg-white border border-[#ddd3c6] rounded-2xl p-8 md:p-10 text-center shadow-sm">
+                <div className="w-16 h-16 mx-auto rounded-full bg-[#FFEBC2] border border-[#FFD166] flex items-center justify-center text-[#E04600] mb-5">
+                  <CheckCircle2 size={34} />
                 </div>
-
-                <div className="flex flex-wrap items-center gap-2">
-                  {hasIdOnFile && (
-                    <span className="text-[11px] px-2.5 py-1 rounded-full bg-white border border-[#FFD166] text-[#854400] font-bold">
-                      ID on File ✓
-                    </span>
-                  )}
-                  <span
-                    className={`text-[11px] px-2.5 py-1 rounded-full font-bold flex items-center gap-1 ${
-                      loyaltyEligible
-                        ? "bg-[#FF5A00] text-[#000000]"
-                        : "bg-[#111111] text-white"
-                    }`}
+                <h2 className="font-display text-2xl text-[#111111] mb-2">Guest Signed In</h2>
+                <p className="text-[#57534e] text-sm leading-relaxed mb-6">
+                  <strong className="text-[#111111]">{guestSuccess.guestName}</strong> visiting{" "}
+                  <strong className="text-[#111111]">{guestSuccess.hostName}</strong> has been
+                  recorded in the reception register.
+                </p>
+                <div className="flex flex-wrap gap-3 justify-center">
+                  <button
+                    type="button"
+                    onClick={() => setGuestSuccess(null)}
+                    className="px-6 py-3 rounded-full bg-[#111111] hover:bg-[#000000] text-white font-semibold text-sm transition-colors"
                   >
-                    <Award size={12} />
-                    {loyaltyEligible
-                      ? "Loyalty VIP: 3% Off!"
-                      : `${renewalCount}/5 Renewals to 3% Off`}
-                  </span>
+                    Register Another Guest
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setGuestSuccess(null);
+                      setMode("NEW");
+                    }}
+                    className="px-6 py-3 rounded-full bg-[#FF5A00] hover:bg-[#FFB400] text-[#000000] font-bold text-sm transition-colors"
+                  >
+                    Book a Room
+                  </button>
                 </div>
-              </div>
-            )}
-          </div>
-
-          {!session && !isGuestAllowed && mode !== "RENEWAL" && (
-            <div className="bg-amber-50 border border-amber-300 p-4 rounded-xl flex items-center justify-between">
-              <span className="text-amber-900 text-sm font-medium">
-                Please sign in or create an account to submit a booking.
-              </span>
-              <Link
-                href="/login"
-                className="px-5 py-2 rounded-full bg-[#111111] text-white font-semibold text-sm"
-              >
-                Sign In
-              </Link>
-            </div>
-          )}
-
-          {error && (
-            <div className="bg-red-50 border border-red-300 text-red-800 font-medium p-4 rounded-xl text-sm">
-              {error}
-            </div>
-          )}
-
-          <form
-            onSubmit={handleSubmit}
-            className="bg-white border border-[#ddd3c6] rounded-2xl p-6 md:p-8 space-y-6 shadow-sm"
-          >
-            <h2 className="font-display text-2xl text-[#111111] mb-1">Resident Information</h2>
-
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
-              <div>
-                <label className="block text-xs font-bold uppercase tracking-wider text-[#111111] mb-2">
-                  Full Name *
-                </label>
-                <input
-                  type="text"
-                  name="residentName"
-                  value={form.residentName}
-                  onChange={handleChange}
-                  required
-                  className="w-full bg-[#f7f1ea] border border-[#ddd3c6] rounded-xl px-4 py-3 text-[#1c1917] font-medium focus:outline-none focus:border-[#111111]"
-                />
-              </div>
-              <div>
-                <label className="block text-xs font-bold uppercase tracking-wider text-[#111111] mb-2">
-                  Phone Number (WhatsApp) *
-                </label>
-                <input
-                  type="tel"
-                  name="residentPhone"
-                  value={form.residentPhone}
-                  onChange={handleChange}
-                  required
-                  className="w-full bg-[#f7f1ea] border border-[#ddd3c6] rounded-xl px-4 py-3 text-[#1c1917] font-medium focus:outline-none focus:border-[#111111]"
-                />
-              </div>
-            </div>
-
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
-              <div>
-                <label className="block text-xs font-bold uppercase tracking-wider text-[#111111] mb-2">
-                  Email Address *
-                </label>
-                <input
-                  type="email"
-                  name="residentEmail"
-                  value={form.residentEmail}
-                  onChange={handleChange}
-                  required
-                  placeholder="your@email.com"
-                  className="w-full bg-[#f7f1ea] border border-[#ddd3c6] rounded-xl px-4 py-3 text-[#1c1917] font-medium focus:outline-none focus:border-[#111111]"
-                />
-              </div>
-              <div>
-                <label className="block text-xs font-bold uppercase tracking-wider text-[#111111] mb-2">
-                  Address {lookupData?.hasAddressOnFile ? "(Saved on File)" : ""}
-                </label>
-                <input
-                  type="text"
-                  name="residentAddress"
-                  value={form.residentAddress}
-                  onChange={handleChange}
-                  placeholder={
-                    lookupData?.hasAddressOnFile
-                      ? "Saved on file (leave blank or enter new address)"
-                      : "Residential address"
-                  }
-                  className="w-full bg-[#f7f1ea] border border-[#ddd3c6] rounded-xl px-4 py-3 text-[#1c1917] font-medium focus:outline-none focus:border-[#111111]"
-                />
-              </div>
-            </div>
-
-            {/* Emergency Contact — Skipped/Optional when returning resident already has it captured */}
-            {hasEmergencyOnFile ? (
-              <div className="p-4 rounded-xl bg-[#FFF6E5] border border-[#FFD166] flex flex-wrap items-center justify-between gap-2 text-xs text-[#653300] font-medium">
-                <span>
-                  <strong className="text-[#854400]">Emergency Contact on File ✓</strong>{" "}
-                  {lookupData?.emergencyContactMasked ||
-                    (form.emergencyContact ? `${form.emergencyContact} (${form.emergencyRel})` : "")}
-                </span>
-                <span className="text-[#A85A00] font-semibold">
-                  Automatically linked for returning residents
-                </span>
               </div>
             ) : (
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
-                <div>
-                  <label className="block text-xs font-bold uppercase tracking-wider text-[#111111] mb-2">
-                    Emergency Contact *
-                  </label>
-                  <input
-                    type="tel"
-                    name="emergencyContact"
-                    value={form.emergencyContact}
-                    onChange={handleChange}
-                    required={!hasEmergencyOnFile}
-                    className="w-full bg-[#f7f1ea] border border-[#ddd3c6] rounded-xl px-4 py-3 text-[#1c1917] font-medium focus:outline-none focus:border-[#111111]"
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-bold uppercase tracking-wider text-[#111111] mb-2">
-                    Relationship *
-                  </label>
-                  <input
-                    type="text"
-                    name="emergencyRel"
-                    value={form.emergencyRel}
-                    onChange={handleChange}
-                    required={!hasEmergencyOnFile}
-                    placeholder="e.g. Parent, Sibling, Guardian"
-                    className="w-full bg-[#f7f1ea] border border-[#ddd3c6] rounded-xl px-4 py-3 text-[#1c1917] font-medium focus:outline-none focus:border-[#111111]"
-                  />
-                </div>
-              </div>
-            )}
-
-            <hr className="border-[#ddd3c6]" />
-            <h2 className="font-display text-2xl text-[#111111] mb-1">
-              {mode === "RENEWAL" ? "Renewal Details" : "Booking Details"}
-            </h2>
-
-            <div>
-              <label className="block text-xs font-bold uppercase tracking-wider text-[#111111] mb-2">
-                Accommodation Type *
-              </label>
-              <select
-                name="listingId"
-                value={form.listingId}
-                onChange={handleChange}
-                required
-                className="w-full bg-[#f7f1ea] border border-[#ddd3c6] rounded-xl px-4 py-3 text-[#1c1917] font-medium focus:outline-none focus:border-[#111111]"
+              <form
+                onSubmit={handleGuestSubmit}
+                className="bg-white border border-[#ddd3c6] rounded-2xl p-6 md:p-8 space-y-5 shadow-sm"
               >
-                <option value="">Select accommodation</option>
-                {accommodations.map((a) => (
-                  <option key={a.id} value={a.id}>
-                    {a.label}
-                  </option>
-                ))}
-              </select>
-
-              {pictorialEnabled && selectedL?.image && (
-                <div className="mt-3 rounded-xl overflow-hidden border border-[#ddd3c6] bg-[#f7f1ea] flex items-center gap-4 p-2.5">
-                  <img
-                    src={selectedL.image}
-                    alt={selectedL.label}
-                    className="w-24 h-16 object-cover rounded-lg shrink-0"
-                  />
-                  <div className="text-xs text-[#57534e]">
-                    <strong className="block text-[#111111] text-sm">{selectedL.label}</strong>
-                    Room preview photo
+                <div className="flex items-center gap-3">
+                  <div className="w-11 h-11 rounded-xl bg-[#111111] text-[#FF5A00] flex items-center justify-center shrink-0">
+                    <UserPlus size={20} />
                   </div>
-                </div>
-              )}
-            </div>
-
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
-              <div>
-                <label className="block text-xs font-bold uppercase tracking-wider text-[#111111] mb-2">
-                  Stay Duration *
-                </label>
-                <select
-                  name="duration"
-                  value={form.duration}
-                  onChange={handleChange}
-                  className="w-full bg-[#f7f1ea] border border-[#ddd3c6] rounded-xl px-4 py-3 text-[#1c1917] font-medium focus:outline-none focus:border-[#111111]"
-                >
-                  <option value="DAILY">Daily</option>
-                  <option value="WEEKLY">Weekly</option>
-                  <option value="MONTHLY">Monthly</option>
-                </select>
-              </div>
-              <div>
-                <label className="block text-xs font-bold uppercase tracking-wider text-[#111111] mb-2">
-                  Number of{" "}
-                  {form.duration === "DAILY"
-                    ? "Days"
-                    : form.duration === "WEEKLY"
-                    ? "Weeks"
-                    : "Months"}{" "}
-                  *
-                </label>
-                <input
-                  type="number"
-                  name="durationCount"
-                  value={form.durationCount}
-                  onChange={handleChange}
-                  min="1"
-                  required
-                  className="w-full bg-[#f7f1ea] border border-[#ddd3c6] rounded-xl px-4 py-3 text-[#1c1917] font-medium focus:outline-none focus:border-[#111111]"
-                />
-              </div>
-              <div>
-                <label className="block text-xs font-bold uppercase tracking-wider text-[#111111] mb-2">
-                  {mode === "RENEWAL" ? "Extension Start Date *" : "Preferred Check-in Date *"}
-                </label>
-                <input
-                  type="date"
-                  name="checkInDate"
-                  min={mode === "RENEWAL" ? undefined : todayStr}
-                  value={form.checkInDate}
-                  onChange={handleChange}
-                  required
-                  className="w-full bg-[#f7f1ea] border border-[#ddd3c6] rounded-xl px-4 py-3 text-[#1c1917] font-medium focus:outline-none focus:border-[#111111]"
-                />
-              </div>
-            </div>
-
-            {mode === "NEW" && (
-              <div>
-                <label className="block text-xs font-bold uppercase tracking-wider text-[#111111] mb-2">
-                  How did you hear about us? *
-                </label>
-                <select
-                  value={referralChoice}
-                  onChange={(e) => setReferralChoice(e.target.value)}
-                  required
-                  className="w-full bg-[#f7f1ea] border border-[#ddd3c6] rounded-xl px-4 py-3 text-[#1c1917] font-medium focus:outline-none focus:border-[#111111]"
-                >
-                  <option value="">Select an option</option>
-                  {REFERRAL_OPTIONS.map((opt) => (
-                    <option key={opt} value={opt}>
-                      {opt}
-                    </option>
-                  ))}
-                </select>
-                {(referralChoice === "Other" || referralChoice === "Referral") && (
-                  <input
-                    type="text"
-                    value={referralOther}
-                    onChange={(e) => setReferralOther(e.target.value)}
-                    placeholder={
-                      referralChoice === "Referral"
-                        ? "Who referred you? (Optional)"
-                        : "Please specify (Optional)"
-                    }
-                    className="mt-3 w-full bg-[#f7f1ea] border border-[#ddd3c6] rounded-xl px-4 py-3 text-sm text-[#1c1917] font-medium focus:outline-none focus:border-[#111111]"
-                  />
-                )}
-              </div>
-            )}
-
-            <div>
-              <label className="block text-xs font-bold uppercase tracking-wider text-[#111111] mb-2">
-                Additional Notes
-              </label>
-              <textarea
-                name="notes"
-                value={form.notes}
-                onChange={handleChange}
-                rows={2}
-                placeholder="Any special requests or questions..."
-                className="w-full bg-[#f7f1ea] border border-[#ddd3c6] rounded-xl px-4 py-3 text-[#1c1917] font-medium focus:outline-none focus:border-[#111111] resize-none"
-              />
-            </div>
-
-            {/* Identification — Optional when returning resident already has verified ID on file */}
-            <hr className="border-[#ddd3c6]" />
-            <h2 className="font-display text-2xl text-[#111111] mb-1">Identification</h2>
-            {hasIdOnFile ? (
-              <div className="bg-[#FFF6E5] border border-[#FFD166] rounded-xl p-5 space-y-2.5">
-                <div className="flex items-center gap-2 text-[#653300] font-bold text-sm">
-                  <ShieldCheck size={18} className="text-[#E04600]" /> Valid ID Already Verified on
-                  File
-                </div>
-                <p className="text-xs text-[#854400] leading-relaxed">
-                  Since you have booked with HOJ Hostel before, you don&apos;t need to re-upload
-                  your ID card. (Optional: select a new file below only if you want to update it.)
-                </p>
-                <input
-                  type="file"
-                  accept="image/*"
-                  onChange={(e) => setIdFile(e.target.files?.[0] || null)}
-                  className="block w-full text-xs text-[#1c1917] file:mr-4 file:py-1.5 file:px-3.5 file:rounded-full file:border file:border-[#111111] file:text-xs file:font-semibold file:bg-white file:text-[#111111] hover:file:bg-[#111111] hover:file:text-white"
-                />
-              </div>
-            ) : (
-              <div className="bg-[#f7f1ea] border border-[#ddd3c6] rounded-xl p-5">
-                <label className="block text-sm font-bold mb-1.5 text-[#111111]">
-                  Government Issued ID (Front Only) *
-                </label>
-                <p className="text-xs text-[#57534e] mb-4">
-                  Please upload a clear picture of your National ID, Driver&apos;s License, or
-                  International Passport.
-                </p>
-                <input
-                  type="file"
-                  accept="image/*"
-                  onChange={(e) => setIdFile(e.target.files?.[0] || null)}
-                  required={!hasIdOnFile}
-                  className="block w-full text-sm text-[#1c1917] file:mr-4 file:py-2 file:px-4 file:rounded-full file:border-0 file:text-sm file:font-semibold file:bg-[#111111] file:text-white hover:file:bg-[#000000] transition-colors"
-                />
-              </div>
-            )}
-
-            {/* Live Price Display with Loyalty Discount */}
-            {(selectedL || baseWeekPrice > 0) && (
-              <div className="bg-[#111111] text-white rounded-2xl p-5">
-                <div className="flex justify-between items-center gap-4">
                   <div>
-                    <p className="text-sm text-[#FF5A00] font-bold">
-                      {loyaltyEligible
-                        ? "Total (Includes 3% Loyalty Discount)"
-                        : "Estimated Total Amount"}
-                    </p>
-                    <p className="text-xs text-[#e9e2d6] mt-0.5">
-                      {form.durationCount} {form.duration.toLowerCase()} stay
-                      {discountAmount > 0 && ` · Base ₦${roundedRaw.toLocaleString()}`}
-                    </p>
+                    <span className="block text-[11px] font-bold uppercase tracking-widest text-[#E04600]">
+                      Reception Visitor Log
+                    </span>
+                    <h2 className="font-display text-2xl text-[#111111]">
+                      Visitor / Guest Registration
+                    </h2>
                   </div>
-                  <div className="text-right">
-                    {discountAmount > 0 && (
-                      <span className="block text-xs text-[#FFB400] font-bold">
-                        -₦{discountAmount.toLocaleString()} (3% VIP)
+                </div>
+
+                {guestError && (
+                  <div className="bg-red-50 border border-red-300 text-red-800 text-sm font-medium p-3.5 rounded-xl">
+                    {guestError}
+                  </div>
+                )}
+
+                <div>
+                  <label
+                    htmlFor="book-guest-name"
+                    className="block text-xs font-bold uppercase tracking-wider text-[#111111] mb-2"
+                  >
+                    Guest Name *
+                  </label>
+                  <input
+                    id="book-guest-name"
+                    type="text"
+                    required
+                    minLength={2}
+                    value={guestForm.guestName}
+                    onChange={(e) =>
+                      setGuestForm({ ...guestForm, guestName: e.target.value })
+                    }
+                    placeholder="Enter visitor's full name"
+                    className="w-full bg-[#f7f1ea] border border-[#ddd3c6] rounded-xl px-4 py-3 text-[#1c1917] font-medium focus:outline-none focus:border-[#111111]"
+                  />
+                </div>
+
+                <div>
+                  <label
+                    htmlFor="book-host-name"
+                    className="block text-xs font-bold uppercase tracking-wider text-[#111111] mb-2"
+                  >
+                    Host (Resident Visiting) *
+                  </label>
+                  <input
+                    id="book-host-name"
+                    type="text"
+                    required
+                    minLength={2}
+                    value={guestForm.hostName}
+                    onChange={(e) =>
+                      setGuestForm({ ...guestForm, hostName: e.target.value })
+                    }
+                    placeholder="Enter resident's name"
+                    className="w-full bg-[#f7f1ea] border border-[#ddd3c6] rounded-xl px-4 py-3 text-[#1c1917] font-medium focus:outline-none focus:border-[#111111]"
+                  />
+                </div>
+
+                <button
+                  type="submit"
+                  disabled={guestLoading}
+                  className="w-full bg-[#111111] hover:bg-[#000000] text-white font-semibold py-4 rounded-full shadow-md transition-colors disabled:opacity-50 text-base"
+                >
+                  {guestLoading ? "Submitting..." : "Submit Guest Registration"}
+                </button>
+              </form>
+            )
+          ) : (
+            <>
+              {/* Returning Resident Lookup Bar */}
+              <div className="bg-white border border-[#ddd3c6] rounded-2xl p-6 shadow-sm">
+                <div className="flex items-center gap-2 text-sm font-bold text-[#111111] mb-3">
+                  <UserCheck size={18} className="text-[#E04600]" />
+                  {mode === "RENEWAL"
+                    ? "Step 1: Find Your Existing Stay"
+                    : "Booked with us before? Auto-fill your details"}
+                </div>
+                <div className="flex flex-col sm:flex-row gap-3">
+                  <input
+                    type="text"
+                    value={lookupQuery}
+                    onChange={(e) => setLookupQuery(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter") {
+                        e.preventDefault();
+                        performLookup();
+                      }
+                    }}
+                    placeholder="Enter Phone Number (e.g. 08012345678), Email, or Booking Ref"
+                    className="flex-1 bg-[#f7f1ea] border border-[#ddd3c6] rounded-xl px-4 py-3 text-sm text-[#1c1917] font-medium placeholder:text-[#6B625A]/75 focus:outline-none focus:border-[#111111]"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => performLookup()}
+                    disabled={lookingUp || !lookupQuery.trim()}
+                    className="px-6 py-3 rounded-xl bg-[#111111] hover:bg-[#000000] text-white font-semibold text-sm flex items-center justify-center gap-2 disabled:opacity-50 transition-colors"
+                  >
+                    <Search size={16} /> {lookingUp ? "Searching..." : "Auto-Fill"}
+                  </button>
+                </div>
+
+                {lookupError && (
+                  <p className="text-xs text-red-700 font-medium mt-2.5">{lookupError}</p>
+                )}
+
+                {lookupData?.found && (
+                  <div className="mt-4 p-4 rounded-xl bg-[#FFF6E5] border border-[#FFD166] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                    <div>
+                      <p className="text-sm font-bold text-[#653300] flex items-center gap-1.5">
+                        <ShieldCheck size={16} className="text-[#E04600]" /> Welcome back,{" "}
+                        {lookupData.name}!
+                      </p>
+                      <p className="text-xs text-[#854400] mt-1 font-medium">
+                        {lookupData.currentStay
+                          ? `${lookupData.currentStay.houseName} — ${
+                              lookupData.currentStay.listingTitle
+                            }${
+                              lookupData.currentStay.roomNumber
+                                ? ` (${lookupData.currentStay.roomNumber})`
+                                : ""
+                            }`
+                          : "Previous booking details loaded."}
+                        {lookupData.currentStay?.dueDate &&
+                          ` · Current Due: ${new Date(
+                            lookupData.currentStay.dueDate
+                          ).toDateString()}`}
+                      </p>
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-2">
+                      {hasIdOnFile && (
+                        <span className="text-[11px] px-2.5 py-1 rounded-full bg-white border border-[#FFD166] text-[#854400] font-bold">
+                          ID on File ✓
+                        </span>
+                      )}
+                      <span
+                        className={`text-[11px] px-2.5 py-1 rounded-full font-bold flex items-center gap-1 ${
+                          loyaltyEligible
+                            ? "bg-[#FF5A00] text-[#000000]"
+                            : "bg-[#111111] text-white"
+                        }`}
+                      >
+                        <Award size={12} />
+                        {loyaltyEligible
+                          ? "Loyalty VIP: 3% Off!"
+                          : `${renewalCount}/5 Renewals to 3% Off`}
                       </span>
-                    )}
-                    <div className="text-2xl font-display font-semibold text-white">
-                      ₦{finalPrice.toLocaleString()}
                     </div>
                   </div>
-                </div>
+                )}
               </div>
-            )}
 
-            <button
-              type="submit"
-              disabled={loading || (!session && !isGuestAllowed && mode !== "RENEWAL")}
-              className="w-full bg-[#111111] hover:bg-[#000000] text-white font-semibold py-4 rounded-full shadow-md transition-colors disabled:opacity-50 text-base flex items-center justify-center gap-2"
-            >
-              {loading ? (
-                "Submitting..."
-              ) : mode === "RENEWAL" ? (
-                <>
-                  <Sparkles size={18} className="text-[#FF5A00]" /> Submit Stay Renewal
-                </>
-              ) : (
-                "Submit Booking Request"
+              {!session && !isGuestAllowed && mode !== "RENEWAL" && (
+                <div className="bg-amber-50 border border-amber-300 p-4 rounded-xl flex items-center justify-between">
+                  <span className="text-amber-900 text-sm font-medium">
+                    Please sign in or create an account to submit a booking.
+                  </span>
+                  <Link
+                    href="/login"
+                    className="px-5 py-2 rounded-full bg-[#111111] text-white font-semibold text-sm"
+                  >
+                    Sign In
+                  </Link>
+                </div>
               )}
-            </button>
 
-            <p className="text-xs text-[#57534e] text-center mt-2">
-              House rules &amp; payment details will be sent once your request is approved.
-            </p>
-          </form>
+              {error && (
+                <div className="bg-red-50 border border-red-300 text-red-800 font-medium p-4 rounded-xl text-sm">
+                  {error}
+                </div>
+              )}
+
+              <form
+                onSubmit={handleSubmit}
+                className="bg-white border border-[#ddd3c6] rounded-2xl p-6 md:p-8 space-y-6 shadow-sm"
+              >
+                <h2 className="font-display text-2xl text-[#111111] mb-1">Resident Information</h2>
+
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
+                  <div>
+                    <label className="block text-xs font-bold uppercase tracking-wider text-[#111111] mb-2">
+                      Full Name *
+                    </label>
+                    <input
+                      type="text"
+                      name="residentName"
+                      value={form.residentName}
+                      onChange={handleChange}
+                      required
+                      className="w-full bg-[#f7f1ea] border border-[#ddd3c6] rounded-xl px-4 py-3 text-[#1c1917] font-medium focus:outline-none focus:border-[#111111]"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-bold uppercase tracking-wider text-[#111111] mb-2">
+                      Phone Number (WhatsApp) *
+                    </label>
+                    <input
+                      type="tel"
+                      name="residentPhone"
+                      value={form.residentPhone}
+                      onChange={handleChange}
+                      required
+                      className="w-full bg-[#f7f1ea] border border-[#ddd3c6] rounded-xl px-4 py-3 text-[#1c1917] font-medium focus:outline-none focus:border-[#111111]"
+                    />
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
+                  <div>
+                    <label className="block text-xs font-bold uppercase tracking-wider text-[#111111] mb-2">
+                      Email Address *
+                    </label>
+                    <input
+                      type="email"
+                      name="residentEmail"
+                      value={form.residentEmail}
+                      onChange={handleChange}
+                      required
+                      placeholder="your@email.com"
+                      className="w-full bg-[#f7f1ea] border border-[#ddd3c6] rounded-xl px-4 py-3 text-[#1c1917] font-medium focus:outline-none focus:border-[#111111]"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-bold uppercase tracking-wider text-[#111111] mb-2">
+                      Address {lookupData?.hasAddressOnFile ? "(Saved on File)" : ""}
+                    </label>
+                    <input
+                      type="text"
+                      name="residentAddress"
+                      value={form.residentAddress}
+                      onChange={handleChange}
+                      placeholder={
+                        lookupData?.hasAddressOnFile
+                          ? "Saved on file (leave blank or enter new address)"
+                          : "Residential address"
+                      }
+                      className="w-full bg-[#f7f1ea] border border-[#ddd3c6] rounded-xl px-4 py-3 text-[#1c1917] font-medium focus:outline-none focus:border-[#111111]"
+                    />
+                  </div>
+                </div>
+
+                {/* Emergency Contact — Skipped/Optional when returning resident already has it captured */}
+                {hasEmergencyOnFile ? (
+                  <div className="p-4 rounded-xl bg-[#FFF6E5] border border-[#FFD166] flex flex-wrap items-center justify-between gap-2 text-xs text-[#653300] font-medium">
+                    <span>
+                      <strong className="text-[#854400]">Emergency Contact on File ✓</strong>{" "}
+                      {lookupData?.emergencyContactMasked ||
+                        (form.emergencyContact
+                          ? `${form.emergencyContact} (${form.emergencyRel})`
+                          : "")}
+                    </span>
+                    <span className="text-[#A85A00] font-semibold">
+                      Automatically linked for returning residents
+                    </span>
+                  </div>
+                ) : (
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
+                    <div>
+                      <label className="block text-xs font-bold uppercase tracking-wider text-[#111111] mb-2">
+                        Emergency Contact *
+                      </label>
+                      <input
+                        type="tel"
+                        name="emergencyContact"
+                        value={form.emergencyContact}
+                        onChange={handleChange}
+                        required={!hasEmergencyOnFile}
+                        className="w-full bg-[#f7f1ea] border border-[#ddd3c6] rounded-xl px-4 py-3 text-[#1c1917] font-medium focus:outline-none focus:border-[#111111]"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-bold uppercase tracking-wider text-[#111111] mb-2">
+                        Relationship *
+                      </label>
+                      <input
+                        type="text"
+                        name="emergencyRel"
+                        value={form.emergencyRel}
+                        onChange={handleChange}
+                        required={!hasEmergencyOnFile}
+                        placeholder="e.g. Parent, Sibling, Guardian"
+                        className="w-full bg-[#f7f1ea] border border-[#ddd3c6] rounded-xl px-4 py-3 text-[#1c1917] font-medium focus:outline-none focus:border-[#111111]"
+                      />
+                    </div>
+                  </div>
+                )}
+
+                <hr className="border-[#ddd3c6]" />
+                <h2 className="font-display text-2xl text-[#111111] mb-1">
+                  {mode === "RENEWAL" ? "Renewal Details" : "Booking Details"}
+                </h2>
+
+                <div>
+                  <label className="block text-xs font-bold uppercase tracking-wider text-[#111111] mb-2">
+                    Accommodation Type *
+                  </label>
+                  <select
+                    name="listingId"
+                    value={form.listingId}
+                    onChange={handleChange}
+                    required
+                    className="w-full bg-[#f7f1ea] border border-[#ddd3c6] rounded-xl px-4 py-3 text-[#1c1917] font-medium focus:outline-none focus:border-[#111111]"
+                  >
+                    <option value="">Select accommodation</option>
+                    {accommodations.map((a) => (
+                      <option key={a.id} value={a.id}>
+                        {a.label}
+                      </option>
+                    ))}
+                  </select>
+
+                  {pictorialEnabled && selectedL?.image && (
+                    <div className="mt-3 rounded-xl overflow-hidden border border-[#ddd3c6] bg-[#f7f1ea] flex items-center gap-4 p-2.5">
+                      <img
+                        src={selectedL.image}
+                        alt={selectedL.label}
+                        className="w-24 h-16 object-cover rounded-lg shrink-0"
+                      />
+                      <div className="text-xs text-[#57534e]">
+                        <strong className="block text-[#111111] text-sm">{selectedL.label}</strong>
+                        Room preview photo
+                      </div>
+                    </div>
+                  )}
+                </div>
+
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
+                  <div>
+                    <label className="block text-xs font-bold uppercase tracking-wider text-[#111111] mb-2">
+                      Stay Duration *
+                    </label>
+                    <select
+                      name="duration"
+                      value={form.duration}
+                      onChange={handleChange}
+                      className="w-full bg-[#f7f1ea] border border-[#ddd3c6] rounded-xl px-4 py-3 text-[#1c1917] font-medium focus:outline-none focus:border-[#111111]"
+                    >
+                      <option value="DAILY">Daily</option>
+                      <option value="WEEKLY">Weekly</option>
+                      <option value="MONTHLY">Monthly</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label className="block text-xs font-bold uppercase tracking-wider text-[#111111] mb-2">
+                      Number of{" "}
+                      {form.duration === "DAILY"
+                        ? "Days"
+                        : form.duration === "WEEKLY"
+                        ? "Weeks"
+                        : "Months"}{" "}
+                      *
+                    </label>
+                    <input
+                      type="number"
+                      name="durationCount"
+                      value={form.durationCount}
+                      onChange={handleChange}
+                      min="1"
+                      required
+                      className="w-full bg-[#f7f1ea] border border-[#ddd3c6] rounded-xl px-4 py-3 text-[#1c1917] font-medium focus:outline-none focus:border-[#111111]"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-bold uppercase tracking-wider text-[#111111] mb-2">
+                      {mode === "RENEWAL" ? "Extension Start Date *" : "Preferred Check-in Date *"}
+                    </label>
+                    <input
+                      type="date"
+                      name="checkInDate"
+                      min={mode === "RENEWAL" ? undefined : todayStr}
+                      value={form.checkInDate}
+                      onChange={handleChange}
+                      required
+                      className="w-full bg-[#f7f1ea] border border-[#ddd3c6] rounded-xl px-4 py-3 text-[#1c1917] font-medium focus:outline-none focus:border-[#111111]"
+                    />
+                  </div>
+                </div>
+
+                {mode === "NEW" && (
+                  <div>
+                    <label className="block text-xs font-bold uppercase tracking-wider text-[#111111] mb-2">
+                      How did you hear about us? *
+                    </label>
+                    <select
+                      value={referralChoice}
+                      onChange={(e) => setReferralChoice(e.target.value)}
+                      required
+                      className="w-full bg-[#f7f1ea] border border-[#ddd3c6] rounded-xl px-4 py-3 text-[#1c1917] font-medium focus:outline-none focus:border-[#111111]"
+                    >
+                      <option value="">Select an option</option>
+                      {REFERRAL_OPTIONS.map((opt) => (
+                        <option key={opt} value={opt}>
+                          {opt}
+                        </option>
+                      ))}
+                    </select>
+                    {(referralChoice === "Other" || referralChoice === "Referral") && (
+                      <input
+                        type="text"
+                        value={referralOther}
+                        onChange={(e) => setReferralOther(e.target.value)}
+                        placeholder={
+                          referralChoice === "Referral"
+                            ? "Who referred you? (Optional)"
+                            : "Please specify (Optional)"
+                        }
+                        className="mt-3 w-full bg-[#f7f1ea] border border-[#ddd3c6] rounded-xl px-4 py-3 text-sm text-[#1c1917] font-medium focus:outline-none focus:border-[#111111]"
+                      />
+                    )}
+                  </div>
+                )}
+
+                <div>
+                  <label className="block text-xs font-bold uppercase tracking-wider text-[#111111] mb-2">
+                    Additional Notes
+                  </label>
+                  <textarea
+                    name="notes"
+                    value={form.notes}
+                    onChange={handleChange}
+                    rows={2}
+                    placeholder="Any special requests or questions..."
+                    className="w-full bg-[#f7f1ea] border border-[#ddd3c6] rounded-xl px-4 py-3 text-[#1c1917] font-medium focus:outline-none focus:border-[#111111] resize-none"
+                  />
+                </div>
+
+                {/* Identification — Optional when returning resident already has verified ID on file */}
+                <hr className="border-[#ddd3c6]" />
+                <h2 className="font-display text-2xl text-[#111111] mb-1">Identification</h2>
+                {hasIdOnFile ? (
+                  <div className="bg-[#FFF6E5] border border-[#FFD166] rounded-xl p-5 space-y-2.5">
+                    <div className="flex items-center gap-2 text-[#653300] font-bold text-sm">
+                      <ShieldCheck size={18} className="text-[#E04600]" /> Valid ID Already Verified
+                      on File
+                    </div>
+                    <p className="text-xs text-[#854400] leading-relaxed">
+                      Since you have booked with HOJ Hostel before, you don&apos;t need to re-upload
+                      your ID card. (Optional: select a new file below only if you want to update
+                      it.)
+                    </p>
+                    <input
+                      type="file"
+                      accept="image/*"
+                      onChange={(e) => setIdFile(e.target.files?.[0] || null)}
+                      className="block w-full text-xs text-[#1c1917] file:mr-4 file:py-1.5 file:px-3.5 file:rounded-full file:border file:border-[#111111] file:text-xs file:font-semibold file:bg-white file:text-[#111111] hover:file:bg-[#111111] hover:file:text-white"
+                    />
+                  </div>
+                ) : (
+                  <div className="bg-[#f7f1ea] border border-[#ddd3c6] rounded-xl p-5">
+                    <label className="block text-sm font-bold mb-1.5 text-[#111111]">
+                      Government Issued ID (Front Only) *
+                    </label>
+                    <p className="text-xs text-[#57534e] mb-4">
+                      Please upload a clear picture of your National ID, Driver&apos;s License, or
+                      International Passport.
+                    </p>
+                    <input
+                      type="file"
+                      accept="image/*"
+                      onChange={(e) => setIdFile(e.target.files?.[0] || null)}
+                      required={!hasIdOnFile}
+                      className="block w-full text-sm text-[#1c1917] file:mr-4 file:py-2 file:px-4 file:rounded-full file:border-0 file:text-sm file:font-semibold file:bg-[#111111] file:text-white hover:file:bg-[#000000] transition-colors"
+                    />
+                  </div>
+                )}
+
+                {/* Live Price & Due Date Display with Loyalty Discount */}
+                {(selectedL || baseWeekPrice > 0) && (
+                  <div className="bg-[#111111] text-white rounded-2xl p-5">
+                    <div className="flex justify-between items-center gap-4">
+                      <div>
+                        <p className="text-sm text-[#FF5A00] font-bold">
+                          {loyaltyEligible
+                            ? "Total (Includes 3% Loyalty Discount)"
+                            : "Estimated Total Amount"}
+                        </p>
+                        <p className="text-xs text-[#e9e2d6] mt-0.5">
+                          {form.durationCount} {form.duration.toLowerCase()} stay
+                          {discountAmount > 0 && ` · Base ₦${roundedRaw.toLocaleString()}`}
+                        </p>
+                        {estimatedDueDateStr && (
+                          <p className="text-xs text-[#FFB400] mt-1 font-medium flex items-center gap-1">
+                            <Calendar size={12} /> Est. Due Date: {estimatedDueDateStr}
+                          </p>
+                        )}
+                      </div>
+                      <div className="text-right">
+                        {discountAmount > 0 && (
+                          <span className="block text-xs text-[#FFB400] font-bold">
+                            -₦{discountAmount.toLocaleString()} (3% VIP)
+                          </span>
+                        )}
+                        <div className="text-2xl font-display font-semibold text-white">
+                          ₦{finalPrice.toLocaleString()}
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                )}
+
+                <button
+                  type="submit"
+                  disabled={loading || (!session && !isGuestAllowed && mode !== "RENEWAL")}
+                  className="w-full bg-[#111111] hover:bg-[#000000] text-white font-semibold py-4 rounded-full shadow-md transition-colors disabled:opacity-50 text-base flex items-center justify-center gap-2"
+                >
+                  {loading ? (
+                    "Submitting..."
+                  ) : mode === "RENEWAL" ? (
+                    <>
+                      <Sparkles size={18} className="text-[#FF5A00]" /> Submit Stay Renewal
+                    </>
+                  ) : (
+                    "Submit Booking Request"
+                  )}
+                </button>
+
+                <p className="text-xs text-[#57534e] text-center mt-2">
+                  House rules &amp; payment details will be sent once your request is approved.
+                </p>
+              </form>
+            </>
+          )}
         </div>
 
         {/* Sidebar */}

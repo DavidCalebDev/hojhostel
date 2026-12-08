@@ -2,7 +2,17 @@
 
 import { useState, useEffect } from "react";
 import { createPortal } from "react-dom";
-import { CheckCircle, XCircle, Eye, Search, Download, Award, RefreshCw } from "lucide-react";
+import {
+  CheckCircle,
+  XCircle,
+  Eye,
+  Search,
+  Download,
+  Award,
+  RefreshCw,
+  MessageCircle,
+  Trash2,
+} from "lucide-react";
 
 export default function AdminBookingsPage() {
   const [bookings, setBookings] = useState<any[]>([]);
@@ -54,6 +64,17 @@ export default function AdminBookingsPage() {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ idStatus }),
     });
+    fetchData();
+  }
+
+  async function deleteBooking(id: string) {
+    if (!window.confirm("Permanently delete this booking record?")) return;
+    const res = await fetch(`/api/bookings/${id}`, { method: "DELETE" });
+    if (!res.ok) {
+      const data = await res.json().catch(() => ({}));
+      alert(data.error || "Failed to delete booking.");
+      return;
+    }
     fetchData();
   }
 
@@ -369,52 +390,81 @@ export default function AdminBookingsPage() {
                 </div>
               )}
 
-              {booking.status === "PENDING" && (
-                <div className="flex gap-3">
+              <div className="flex flex-wrap items-center gap-3">
+                {booking.status === "PENDING" && (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setApprovalModal({
+                          isOpen: true,
+                          bookingId: booking.id,
+                          listingId: booking.listingId,
+                          residentName: booking.residentName,
+                          checkInDate: new Date(booking.checkInDate).toISOString().split("T")[0],
+                          adminNotes: "",
+                          roomId: booking.roomId || "",
+                        })
+                      }
+                      className="flex items-center gap-2 px-5 py-2.5 rounded-full bg-[#111111] text-white text-sm font-semibold hover:bg-[#000000] transition"
+                    >
+                      <CheckCircle size={16} /> Approve
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => updateStatus(booking.id, "REJECTED")}
+                      className="flex items-center gap-2 px-5 py-2.5 rounded-full bg-red-50 text-red-800 text-sm font-bold border border-red-300 hover:bg-red-100 transition"
+                    >
+                      <XCircle size={16} /> Reject
+                    </button>
+                  </>
+                )}
+                {booking.status === "APPROVED" && (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => updateStatus(booking.id, "COMPLETED")}
+                      className="flex items-center gap-2 px-5 py-2.5 rounded-full bg-[#111111] text-white text-sm font-semibold hover:bg-[#000000] transition"
+                    >
+                      <CheckCircle size={16} /> Mark Completed
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => updateStatus(booking.id, "CANCELLED")}
+                      className="flex items-center gap-2 px-5 py-2.5 rounded-full bg-[#f7f1ea] text-[#57534e] text-sm font-bold border border-[#ddd3c6] hover:bg-[#ddd3c6]/50 transition"
+                    >
+                      <XCircle size={16} /> Cancel
+                    </button>
+                  </>
+                )}
+                {booking.residentPhone && (
+                  <a
+                    href={`https://wa.me/${(() => {
+                      const d = String(booking.residentPhone).replace(/\D/g, "");
+                      return d.startsWith("0") ? `234${d.slice(1)}` : d;
+                    })()}?text=${encodeURIComponent(
+                      `Hello ${booking.residentName}, this is House of Jesse (HOJ Hostel) regarding your booking #${booking.id
+                        .substring(booking.id.length - 8)
+                        .toUpperCase()} for ${booking.listing?.title || "accommodation"}.`
+                    )}`}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="flex items-center gap-1.5 px-4 py-2.5 rounded-full bg-[#FFF6E5] border border-[#FFD166] text-[#854400] text-sm font-semibold hover:bg-[#FFEBC2] transition"
+                  >
+                    <MessageCircle size={15} /> WhatsApp
+                  </a>
+                )}
+                {booking.status !== "APPROVED" && (
                   <button
                     type="button"
-                    onClick={() =>
-                      setApprovalModal({
-                        isOpen: true,
-                        bookingId: booking.id,
-                        listingId: booking.listingId,
-                        residentName: booking.residentName,
-                        checkInDate: new Date(booking.checkInDate).toISOString().split("T")[0],
-                        adminNotes: "",
-                        roomId: booking.roomId || "",
-                      })
-                    }
-                    className="flex items-center gap-2 px-5 py-2.5 rounded-full bg-[#111111] text-white text-sm font-semibold hover:bg-[#000000] transition"
+                    onClick={() => deleteBooking(booking.id)}
+                    className="flex items-center gap-1.5 px-4 py-2.5 rounded-full bg-white border border-red-200 text-red-700 text-sm font-semibold hover:bg-red-50 transition ml-auto"
+                    title="Delete Booking Record"
                   >
-                    <CheckCircle size={16} /> Approve
+                    <Trash2 size={15} /> Delete
                   </button>
-                  <button
-                    type="button"
-                    onClick={() => updateStatus(booking.id, "REJECTED")}
-                    className="flex items-center gap-2 px-5 py-2.5 rounded-full bg-red-50 text-red-800 text-sm font-bold border border-red-300 hover:bg-red-100 transition"
-                  >
-                    <XCircle size={16} /> Reject
-                  </button>
-                </div>
-              )}
-              {booking.status === "APPROVED" && (
-                <div className="flex gap-3">
-                  <button
-                    type="button"
-                    onClick={() => updateStatus(booking.id, "COMPLETED")}
-                    className="flex items-center gap-2 px-5 py-2.5 rounded-full bg-[#111111] text-white text-sm font-semibold hover:bg-[#000000] transition"
-                  >
-                    <CheckCircle size={16} /> Mark Completed
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => updateStatus(booking.id, "CANCELLED")}
-                    className="flex items-center gap-2 px-5 py-2.5 rounded-full bg-[#f7f1ea] text-[#57534e] text-sm font-bold border border-[#ddd3c6] hover:bg-[#ddd3c6]/50 transition"
-                  >
-                    <XCircle size={16} /> Cancel
-                  </button>
-                </div>
-              )}
+                )}
+              </div>
             </div>
           ))
         )}

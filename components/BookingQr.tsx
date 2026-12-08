@@ -59,8 +59,8 @@ export default function BookingQr() {
       </div>
 
       <Link
-        href="/guest"
-        className="mt-5 inline-flex items-center gap-1.5 text-xs font-semibold text-[#111111] underline underline-offset-2"
+        href="/book?mode=guest"
+        className="mt-5 inline-flex items-center gap-1.5 text-xs font-semibold text-[#111111] hover:text-[#E04600] underline underline-offset-2 transition-colors"
       >
         <UserPlus size={13} /> Visiting a resident? Register as a guest
       </Link>

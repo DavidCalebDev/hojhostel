@@ -29,7 +29,7 @@ export default function Footer() {
       .then((data) => {
         setSettings(data);
       })
-      .catch(() => {});
+      .catch(() => { });
   }, []);
 
   if (pathname?.startsWith("/admin")) return null;
