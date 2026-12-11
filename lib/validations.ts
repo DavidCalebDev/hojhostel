@@ -40,6 +40,7 @@ export const listingSchema = z.object({
   capacity: z.number().min(1, "Capacity must be at least 1"),
   description: z.string().optional(),
   amenities: z.array(z.string()).optional(),
+  images: z.array(z.string()).optional(),
   isFeatured: z.boolean().optional(),
   isPublished: z.boolean().optional(),
 });

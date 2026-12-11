@@ -619,6 +619,17 @@
   }
 }
 
+.hoj-wa.left-side {
+  right: auto;
+  left: 16px;
+}
+
+.hoj-hp.left-side {
+  right: auto;
+  left: 16px;
+  transform-origin: bottom left;
+}
+
 @media (max-width: 560px) {
   .hoj-bento {
     grid-template-columns: 1fr;
@@ -631,6 +642,39 @@
 
 .hoj-r > span {
   position: relative;
+  z-index: 2;
+}
+
+.hoj-r-photo {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  z-index: 0;
+  transition: transform 0.6s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+.hoj-r:hover .hoj-r-photo {
+  transform: scale(1.05);
+}
+
+.hoj-r-scrim {
+  position: absolute !important;
+  inset: 0;
+  z-index: 1 !important;
+  background: linear-gradient(
+      180deg,
+      rgba(26, 14, 6, 0.48) 0%,
+      rgba(26, 14, 6, 0.16) 42%,
+      rgba(26, 14, 6, 0.9) 100%
+    ),
+    linear-gradient(140deg, rgba(255, 90, 31, 0.22), transparent 65%);
+  pointer-events: none;
+}
+
+.hoj-r.has-photo::after {
+  opacity: 0.45;
   z-index: 1;
 }
 
@@ -835,6 +879,17 @@
   }
 }
 
+.hoj-wa.left-side {
+  right: auto;
+  left: 16px;
+}
+
+.hoj-hp.left-side {
+  right: auto;
+  left: 16px;
+  transform-origin: bottom left;
+}
+
 @media (max-width: 560px) {
   .hoj-ab {
     grid-template-columns: 1fr;
@@ -953,6 +1008,17 @@
   display: grid;
   grid-template-columns: 1fr 1fr;
   gap: 12px;
+}
+
+.hoj-wa.left-side {
+  right: auto;
+  left: 16px;
+}
+
+.hoj-hp.left-side {
+  right: auto;
+  left: 16px;
+  transform-origin: bottom left;
 }
 
 @media (max-width: 560px) {
@@ -1266,6 +1332,17 @@
   stroke-width: 2;
   stroke-linecap: round;
   stroke-linejoin: round;
+}
+
+.hoj-wa.left-side {
+  right: auto;
+  left: 16px;
+}
+
+.hoj-hp.left-side {
+  right: auto;
+  left: 16px;
+  transform-origin: bottom left;
 }
 
 @media (max-width: 560px) {

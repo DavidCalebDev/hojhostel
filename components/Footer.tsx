@@ -97,6 +97,7 @@ export default function Footer() {
   if (pathname?.startsWith("/admin")) return null;
 
   const whatsappDigits = (settings.whatsapp_number || "2348145416775").replace(/\D/g, "");
+  const hasTawkTo = Boolean(settings.tawkto_property_id && settings.tawkto_widget_id);
   const whatsappHref = `https://wa.me/${whatsappDigits}`;
   const formattedWhatsapp = whatsappDigits.startsWith("234")
     ? `+234 ${whatsappDigits.slice(3, 6)} ${whatsappDigits.slice(6, 9)} ${whatsappDigits.slice(9)}`
@@ -208,7 +209,7 @@ export default function Footer() {
 
       {/* Ask HOJ Helper Dialog */}
       <div
-        className={`hoj-hp ${helperOpen ? "on" : ""}`}
+        className={`hoj-hp ${helperOpen ? "on" : ""} ${hasTawkTo ? "left-side" : ""}`}
         id="hp"
         role="dialog"
         aria-label="HOJ helper"
@@ -245,7 +246,7 @@ export default function Footer() {
       {/* Floating Ask HOJ Pill */}
       <button
         type="button"
-        className="hoj-wa"
+        className={`hoj-wa ${hasTawkTo ? "left-side" : ""}`}
         aria-expanded={helperOpen}
         aria-controls="hp"
         onClick={() => setHelperOpen((o) => !o)}

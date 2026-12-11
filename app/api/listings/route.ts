@@ -76,7 +76,7 @@ export async function POST(request: Request) {
         amenities: data.amenities || [],
         isFeatured: data.isFeatured || false,
         isPublished: data.isPublished ?? true,
-        images: body.images || [],
+        images: data.images || body.images || [],
       },
     });
 

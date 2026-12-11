@@ -13,6 +13,9 @@ import {
   UserPlus,
   Check,
   X,
+  UploadCloud,
+  Loader2,
+  Image as ImageIcon,
 } from "lucide-react";
 
 export default function AdminListingsPage() {
@@ -36,6 +39,9 @@ export default function AdminListingsPage() {
   } | null>(null);
   const [assigningRoomId, setAssigningRoomId] = useState<string | null>(null);
 
+  const [uploadingImage, setUploadingImage] = useState(false);
+  const [imageUrlInput, setImageUrlInput] = useState("");
+
   const [form, setForm] = useState<any>({
     houseId: "",
     title: "",
@@ -43,6 +49,7 @@ export default function AdminListingsPage() {
     price: "",
     capacity: "",
     description: "",
+    images: [] as string[],
     isFeatured: false,
     isPublished: true,
   });
@@ -94,18 +101,26 @@ export default function AdminListingsPage() {
       ...form,
       price: Number(form.price) || 0,
       capacity: Number(form.capacity) || 1,
+      images: Array.isArray(form.images) ? form.images : [],
     };
     const url = editingId ? `/api/listings/${editingId}` : "/api/listings";
     const method = editingId ? "PATCH" : "POST";
 
-    await fetch(url, {
+    const res = await fetch(url, {
       method,
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(payload),
     });
 
+    if (!res.ok) {
+      const errData = await res.json().catch(() => ({}));
+      alert(errData.error || "Failed to save listing.");
+      return;
+    }
+
     setShowForm(false);
     setEditingId(null);
+    setImageUrlInput("");
     setForm({
       houseId: "",
       title: "",
@@ -113,6 +128,7 @@ export default function AdminListingsPage() {
       price: "",
       capacity: "",
       description: "",
+      images: [],
       isFeatured: false,
       isPublished: true,
     });
@@ -150,11 +166,69 @@ export default function AdminListingsPage() {
       price: listing.price,
       capacity: listing.capacity,
       description: listing.description || "",
+      images: Array.isArray(listing.images) ? listing.images : [],
       isFeatured: listing.isFeatured,
       isPublished: listing.isPublished,
     });
+    setImageUrlInput("");
     setEditingId(listing.id);
     setShowForm(true);
+  }
+
+  async function handleListingImageUpload(e: React.ChangeEvent<HTMLInputElement>) {
+    const files = e.target.files;
+    if (!files || files.length === 0) return;
+
+    setUploadingImage(true);
+    try {
+      const uploadedUrls: string[] = [];
+      for (const file of Array.from(files)) {
+        const fd = new FormData();
+        fd.append("file", file);
+        const res = await fetch("/api/upload", { method: "POST", body: fd });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok || !data.url) {
+          throw new Error(data.error || "Image upload failed");
+        }
+        uploadedUrls.push(data.url);
+      }
+      setForm((prev: any) => ({
+        ...prev,
+        images: [...(Array.isArray(prev.images) ? prev.images : []), ...uploadedUrls],
+      }));
+    } catch (err: any) {
+      alert(err?.message || "Failed to upload image. Check Cloudinary credentials.");
+    } finally {
+      setUploadingImage(false);
+      e.target.value = "";
+    }
+  }
+
+  function handleAddImageUrl() {
+    const url = imageUrlInput.trim();
+    if (!url) return;
+    setForm((prev: any) => ({
+      ...prev,
+      images: [...(Array.isArray(prev.images) ? prev.images : []), url],
+    }));
+    setImageUrlInput("");
+  }
+
+  function handleRemoveImage(idx: number) {
+    setForm((prev: any) => ({
+      ...prev,
+      images: (Array.isArray(prev.images) ? prev.images : []).filter((_: string, i: number) => i !== idx),
+    }));
+  }
+
+  function handleSetCoverImage(idx: number) {
+    setForm((prev: any) => {
+      const imgs = [...(Array.isArray(prev.images) ? prev.images : [])];
+      if (idx <= 0 || idx >= imgs.length) return prev;
+      const [chosen] = imgs.splice(idx, 1);
+      imgs.unshift(chosen);
+      return { ...prev, images: imgs };
+    });
   }
 
   async function handleSaveHouse() {
@@ -325,6 +399,18 @@ export default function AdminListingsPage() {
           type="button"
           onClick={() => {
             if (activeTab === "listings") {
+              setForm({
+                houseId: houses[0]?.id || "",
+                title: "",
+                type: "BED_SPACE",
+                price: "",
+                capacity: "",
+                description: "",
+                images: [],
+                isFeatured: false,
+                isPublished: true,
+              });
+              setImageUrlInput("");
               setShowForm(true);
               setEditingId(null);
             } else if (activeTab === "houses") {
@@ -435,6 +521,108 @@ export default function AdminListingsPage() {
               />
             </div>
           </div>
+          {/* Room Photos Upload & Management */}
+          <div className="mb-6 p-5 rounded-2xl bg-[#f7f1ea] border border-[#ddd3c6]">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-3">
+              <div>
+                <label className="block text-xs font-bold uppercase tracking-wider text-[#111111]">
+                  Room Photos (Shown on Homepage Bento Tiles &amp; Drawer)
+                </label>
+                <p className="text-xs text-[#57534e] mt-0.5">
+                  The first photo is used as the cover image on the homepage room card.
+                </p>
+              </div>
+              <label
+                className={`cursor-pointer inline-flex items-center gap-2 px-4 py-2 rounded-full text-xs font-semibold transition-colors shrink-0 ${
+                  uploadingImage
+                    ? "bg-[#ddd3c6] text-[#57534e]"
+                    : "bg-[#111111] hover:bg-[#000000] text-white"
+                }`}
+              >
+                {uploadingImage ? (
+                  <>
+                    <Loader2 size={14} className="animate-spin" /> Uploading...
+                  </>
+                ) : (
+                  <>
+                    <UploadCloud size={14} /> Upload Photo
+                  </>
+                )}
+                <input
+                  type="file"
+                  accept="image/*"
+                  multiple
+                  disabled={uploadingImage}
+                  onChange={handleListingImageUpload}
+                  className="hidden"
+                />
+              </label>
+            </div>
+
+            <div className="flex flex-col sm:flex-row gap-2 mb-4">
+              <input
+                type="url"
+                value={imageUrlInput}
+                onChange={(e) => setImageUrlInput(e.target.value)}
+                placeholder="Or paste an image URL (https://...)"
+                className="flex-1 bg-white border border-[#ddd3c6] rounded-xl px-3.5 py-2 text-sm text-[#1c1917] focus:outline-none focus:border-[#111111]"
+              />
+              <button
+                type="button"
+                onClick={handleAddImageUrl}
+                className="px-4 py-2 rounded-xl bg-white border border-[#ddd3c6] hover:border-[#111111] text-xs font-bold text-[#111111] transition-colors shrink-0"
+              >
+                Add URL
+              </button>
+            </div>
+
+            {Array.isArray(form.images) && form.images.length > 0 ? (
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                {form.images.map((imgUrl: string, idx: number) => (
+                  <div
+                    key={`${imgUrl}-${idx}`}
+                    className="relative rounded-xl overflow-hidden border border-[#ddd3c6] bg-white aspect-[4/3] group"
+                  >
+                    <img
+                      src={imgUrl}
+                      alt={`Room photo ${idx + 1}`}
+                      className="w-full h-full object-cover"
+                    />
+                    {idx === 0 && (
+                      <span className="absolute top-1.5 left-1.5 px-2 py-0.5 rounded-full bg-[#FF5A00] text-white text-[10px] font-bold shadow">
+                        Cover
+                      </span>
+                    )}
+                    <div className="absolute inset-x-1.5 bottom-1.5 flex items-center justify-between gap-1">
+                      {idx > 0 && (
+                        <button
+                          type="button"
+                          onClick={() => handleSetCoverImage(idx)}
+                          className="px-2 py-1 rounded-lg bg-black/75 hover:bg-black text-white text-[10px] font-semibold"
+                        >
+                          Make Cover
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => handleRemoveImage(idx)}
+                        aria-label="Remove photo"
+                        className="ml-auto w-6 h-6 rounded-full bg-red-600 hover:bg-red-700 text-white flex items-center justify-center"
+                      >
+                        <X size={12} />
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            ) : (
+              <div className="text-xs text-[#57534e] flex items-center gap-2 py-2">
+                <ImageIcon size={15} className="text-[#E04600]" />
+                <span>No photos added yet — card will show the default orange/espresso illustration.</span>
+              </div>
+            )}
+          </div>
+
           <div className="flex items-center gap-6 mb-6">
             <label className="flex items-center gap-2 text-sm text-[#1c1917] font-medium cursor-pointer">
               <input
@@ -533,7 +721,109 @@ export default function AdminListingsPage() {
                   />
                 </div>
               </div>
-              <div className="flex items-center gap-6 mb-6">
+              {/* Room Photos Upload & Management */}
+          <div className="mb-6 p-5 rounded-2xl bg-[#f7f1ea] border border-[#ddd3c6]">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-3">
+              <div>
+                <label className="block text-xs font-bold uppercase tracking-wider text-[#111111]">
+                  Room Photos (Shown on Homepage Bento Tiles &amp; Drawer)
+                </label>
+                <p className="text-xs text-[#57534e] mt-0.5">
+                  The first photo is used as the cover image on the homepage room card.
+                </p>
+              </div>
+              <label
+                className={`cursor-pointer inline-flex items-center gap-2 px-4 py-2 rounded-full text-xs font-semibold transition-colors shrink-0 ${
+                  uploadingImage
+                    ? "bg-[#ddd3c6] text-[#57534e]"
+                    : "bg-[#111111] hover:bg-[#000000] text-white"
+                }`}
+              >
+                {uploadingImage ? (
+                  <>
+                    <Loader2 size={14} className="animate-spin" /> Uploading...
+                  </>
+                ) : (
+                  <>
+                    <UploadCloud size={14} /> Upload Photo
+                  </>
+                )}
+                <input
+                  type="file"
+                  accept="image/*"
+                  multiple
+                  disabled={uploadingImage}
+                  onChange={handleListingImageUpload}
+                  className="hidden"
+                />
+              </label>
+            </div>
+
+            <div className="flex flex-col sm:flex-row gap-2 mb-4">
+              <input
+                type="url"
+                value={imageUrlInput}
+                onChange={(e) => setImageUrlInput(e.target.value)}
+                placeholder="Or paste an image URL (https://...)"
+                className="flex-1 bg-white border border-[#ddd3c6] rounded-xl px-3.5 py-2 text-sm text-[#1c1917] focus:outline-none focus:border-[#111111]"
+              />
+              <button
+                type="button"
+                onClick={handleAddImageUrl}
+                className="px-4 py-2 rounded-xl bg-white border border-[#ddd3c6] hover:border-[#111111] text-xs font-bold text-[#111111] transition-colors shrink-0"
+              >
+                Add URL
+              </button>
+            </div>
+
+            {Array.isArray(form.images) && form.images.length > 0 ? (
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                {form.images.map((imgUrl: string, idx: number) => (
+                  <div
+                    key={`${imgUrl}-${idx}`}
+                    className="relative rounded-xl overflow-hidden border border-[#ddd3c6] bg-white aspect-[4/3] group"
+                  >
+                    <img
+                      src={imgUrl}
+                      alt={`Room photo ${idx + 1}`}
+                      className="w-full h-full object-cover"
+                    />
+                    {idx === 0 && (
+                      <span className="absolute top-1.5 left-1.5 px-2 py-0.5 rounded-full bg-[#FF5A00] text-white text-[10px] font-bold shadow">
+                        Cover
+                      </span>
+                    )}
+                    <div className="absolute inset-x-1.5 bottom-1.5 flex items-center justify-between gap-1">
+                      {idx > 0 && (
+                        <button
+                          type="button"
+                          onClick={() => handleSetCoverImage(idx)}
+                          className="px-2 py-1 rounded-lg bg-black/75 hover:bg-black text-white text-[10px] font-semibold"
+                        >
+                          Make Cover
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => handleRemoveImage(idx)}
+                        aria-label="Remove photo"
+                        className="ml-auto w-6 h-6 rounded-full bg-red-600 hover:bg-red-700 text-white flex items-center justify-center"
+                      >
+                        <X size={12} />
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            ) : (
+              <div className="text-xs text-[#57534e] flex items-center gap-2 py-2">
+                <ImageIcon size={15} className="text-[#E04600]" />
+                <span>No photos added yet — card will show the default orange/espresso illustration.</span>
+              </div>
+            )}
+          </div>
+
+          <div className="flex items-center gap-6 mb-6">
                 <label className="flex items-center gap-2 text-sm text-[#1c1917] font-medium cursor-pointer">
                   <input
                     type="checkbox"
@@ -638,11 +928,31 @@ export default function AdminListingsPage() {
                     className="border-b border-[#ddd3c6]/60 hover:bg-[#f7f1ea]/50"
                   >
                     <td className="py-4 px-5">
-                      <div className="flex items-center gap-2">
-                        {l.isFeatured && <Star size={14} className="text-[#E04600]" />}
-                        <span className="font-semibold text-[#111111]">{l.title}</span>
+                      <div className="flex items-center gap-3">
+                        {Array.isArray(l.images) && l.images[0] ? (
+                          <img
+                            src={l.images[0]}
+                            alt={l.title}
+                            className="w-11 h-11 rounded-xl object-cover border border-[#ddd3c6] shrink-0"
+                          />
+                        ) : (
+                          <div className="w-11 h-11 rounded-xl bg-[#f7f1ea] border border-[#ddd3c6] flex items-center justify-center text-[#7C6A5C] shrink-0">
+                            <ImageIcon size={16} />
+                          </div>
+                        )}
+                        <div>
+                          <div className="flex items-center gap-2">
+                            {l.isFeatured && <Star size={14} className="text-[#E04600]" />}
+                            <span className="font-semibold text-[#111111]">{l.title}</span>
+                          </div>
+                          <span className="text-xs text-[#57534e]">
+                            {l.type.replace(/_/g, " ")}
+                            {Array.isArray(l.images) && l.images.length > 0
+                              ? ` · ${l.images.length} photo${l.images.length > 1 ? "s" : ""}`
+                              : ""}
+                          </span>
+                        </div>
                       </div>
-                      <span className="text-xs text-[#57534e]">{l.type.replace(/_/g, " ")}</span>
                     </td>
                     <td className="py-4 px-5 text-[#1c1917] font-medium">{l.house?.name}</td>
                     <td className="py-4 px-5 text-[#111111] font-bold">

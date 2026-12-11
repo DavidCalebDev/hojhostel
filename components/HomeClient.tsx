@@ -297,6 +297,7 @@ export default function HomeClient({
 
   // Slide-over drawer state
   const [drawerIdx, setDrawerIdx] = useState<number | null>(null);
+  const [drawerPhotoIdx, setDrawerPhotoIdx] = useState(0);
   const [weeks, setWeeks] = useState(1);
   const closeBtnRef = useRef<HTMLButtonElement>(null);
 
@@ -339,6 +340,7 @@ export default function HomeClient({
 
   const openDrawer = (idx: number) => {
     setDrawerIdx(idx);
+    setDrawerPhotoIdx(0);
     setWeeks(1);
     setTimeout(() => closeBtnRef.current?.focus(), 40);
   };
@@ -656,6 +658,8 @@ export default function HomeClient({
               const isShared =
                 item.capacity > 1 || item.title.toLowerCase().includes("bed");
               const houseBadge = getHouseBadge(item.house?.name);
+              const coverPhoto =
+                Array.isArray(item.images) && item.images.length > 0 ? item.images[0] : null;
               const featureSummary =
                 item.amenities && item.amenities.length > 0
                   ? item.amenities.slice(0, 4).join(", ")
@@ -664,11 +668,20 @@ export default function HomeClient({
                 <button
                   key={item.id || item.title}
                   type="button"
-                  className="hoj-r"
+                  className={`hoj-r ${coverPhoto ? "has-photo" : ""}`}
                   style={{ background: TILE_GRADIENTS[idx % TILE_GRADIENTS.length] }}
                   onClick={() => openDrawer(idx)}
                 >
-                  {isShared ? <BunkIllustration /> : <BedIllustration />}
+                  {coverPhoto ? (
+                    <>
+                      <img src={coverPhoto} alt={item.title} className="hoj-r-photo" />
+                      <span className="hoj-r-scrim" aria-hidden="true" />
+                    </>
+                  ) : isShared ? (
+                    <BunkIllustration />
+                  ) : (
+                    <BedIllustration />
+                  )}
                   <span>
                     <span className="hoj-tg">{houseBadge}</span>
                     <span className="hoj-tg">{getRoomStatusText(item)}</span>
@@ -1055,13 +1068,41 @@ export default function HomeClient({
                   : "All hostel amenities included"}
               </p>
 
-              {Array.isArray(activeDrawerRoom.images) && activeDrawerRoom.images[0] && (
-                <div className="mt-4 rounded-2xl overflow-hidden border border-[color:var(--line)] aspect-[16/10]">
-                  <img
-                    src={activeDrawerRoom.images[0]}
-                    alt={activeDrawerRoom.title}
-                    className="w-full h-full object-cover"
-                  />
+              {Array.isArray(activeDrawerRoom.images) && activeDrawerRoom.images.length > 0 && (
+                <div className="mt-4 space-y-2">
+                  <div className="rounded-2xl overflow-hidden border border-[color:var(--line)] aspect-[16/10]">
+                    <img
+                      src={
+                        activeDrawerRoom.images[drawerPhotoIdx] ||
+                        activeDrawerRoom.images[0]
+                      }
+                      alt={activeDrawerRoom.title}
+                      className="w-full h-full object-cover"
+                    />
+                  </div>
+                  {activeDrawerRoom.images.length > 1 && (
+                    <div className="flex gap-2 overflow-x-auto pb-1">
+                      {activeDrawerRoom.images.map((imgUrl, pIdx) => (
+                        <button
+                          key={`${imgUrl}-${pIdx}`}
+                          type="button"
+                          onClick={() => setDrawerPhotoIdx(pIdx)}
+                          aria-label={`View photo ${pIdx + 1}`}
+                          className={`w-14 h-10 rounded-xl overflow-hidden border-2 shrink-0 transition ${
+                            pIdx === drawerPhotoIdx
+                              ? "border-[#FF5A1F]"
+                              : "border-transparent opacity-70 hover:opacity-100"
+                          }`}
+                        >
+                          <img
+                            src={imgUrl}
+                            alt={`${activeDrawerRoom.title} ${pIdx + 1}`}
+                            className="w-full h-full object-cover"
+                          />
+                        </button>
+                      ))}
+                    </div>
+                  )}
                 </div>
               )}
 
