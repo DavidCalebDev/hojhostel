@@ -10,34 +10,34 @@ const config: Config = {
         extend: {
             colors: {
                 hoj: {
-                    green: "#0B0907",
-                    deep: "#000000",
-                    gold: "#FFB400",
+                    green: "#1A0E06",
+                    deep: "#140B05",
+                    gold: "#F5B83D",
                     goldDark: "#E09A00",
-                    orange: "#FF5A00",
-                    orangeDeep: "#E04600",
-                    cream: "#f7f1ea",
-                    ink: "#1c1917",
-                    muted: "#57534e",
-                    line: "#ddd3c6",
+                    orange: "#FF5A1F",
+                    orangeDeep: "#D9420C",
+                    cream: "#F7F3EE",
+                    ink: "#1A0E06",
+                    muted: "#7C6A5C",
+                    line: "rgba(26,14,6,0.1)",
                 },
                 background: {
-                    DEFAULT: "#f7f1ea",
+                    DEFAULT: "#F7F3EE",
                     soft: "#efe7dc"
                 },
                 panel: {
                     DEFAULT: "#ffffff",
-                    2: "#f7f1ea"
+                    2: "#F7F3EE"
                 },
                 line: "#ddd3c6",
                 text: {
-                    DEFAULT: "#1c1917",
-                    muted: "#57534e"
+                    DEFAULT: "#1A0E06",
+                    muted: "#7C6A5C"
                 },
                 orange: {
-                    DEFAULT: "#FF5A00",
-                    2: "#E04600",
-                    soft: "rgba(255,90,0,0.15)"
+                    DEFAULT: "#FF5A1F",
+                    2: "#D9420C",
+                    soft: "rgba(255,90,31,0.15)"
                 }
             },
             fontFamily: {
@@ -46,7 +46,7 @@ const config: Config = {
                 serif: ["var(--serif)"],
             },
             boxShadow: {
-                glow: "0 10px 30px rgba(255,90,0,0.28)",
+                glow: "0 10px 30px rgba(255,90,31,0.28)",
                 card: "0 25px 70px rgba(0,0,0,0.35)",
             },
             backgroundImage: {

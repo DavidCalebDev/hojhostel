@@ -126,17 +126,21 @@ export default function BookPage() {
     const listingId = params.get("listingId");
     const paramMode = params.get("mode");
     const checkInDate = params.get("checkInDate");
+    const weeksParam = Number(params.get("weeks"));
     const qr = params.get("qr");
 
     if (qr === "1" || qr === "true") setIsQrEntry(true);
     if (paramMode === "renew") setMode("RENEWAL");
     else if (paramMode === "guest") setMode("GUEST");
 
-    if (listingId || checkInDate) {
+    if (listingId || checkInDate || (Number.isFinite(weeksParam) && weeksParam > 0)) {
       setForm((prev) => ({
         ...prev,
         ...(listingId ? { listingId } : {}),
         ...(checkInDate ? { checkInDate } : {}),
+        ...(Number.isFinite(weeksParam) && weeksParam > 0
+          ? { duration: "WEEKLY", durationCount: weeksParam }
+          : {}),
       }));
     }
   }, []);

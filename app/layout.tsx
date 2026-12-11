@@ -34,7 +34,7 @@ export default function RootLayout({
 }>) {
   return (
     <html lang="en" className="scroll-smooth">
-      <body className="font-sans antialiased bg-[#f7f1ea] text-[#1c1917]">
+      <body className="font-sans antialiased bg-[#F7F3EE] text-[#1A0E06]">
         <Providers>
           <Navbar />
           <main className="relative z-10 min-h-screen">{children}</main>
