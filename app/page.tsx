@@ -41,9 +41,25 @@ export default async function Home() {
         getActiveCounts(),
       ]);
 
-    houses = housesRes;
-    testimonials = testimonialsRes;
-    galleryImages = galleryRes;
+    houses = housesRes.map((h) => ({
+      id: h.id,
+      name: h.name,
+      location: h.location,
+      description: h.description,
+    }));
+    testimonials = testimonialsRes.map((t) => ({
+      id: t.id,
+      content: t.content,
+      authorName: t.authorName,
+      role: t.role,
+      rating: t.rating,
+    }));
+    galleryImages = galleryRes.map((g) => ({
+      id: g.id,
+      url: g.url,
+      caption: g.caption,
+      house: g.house ? { name: g.house.name } : null,
+    }));
     liveCounts = countsRes;
 
     settingsRes.forEach((s) => {

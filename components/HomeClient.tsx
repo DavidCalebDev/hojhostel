@@ -44,7 +44,7 @@ export interface HomeHouse {
   id?: string;
   name: string;
   location: string;
-  description: string;
+  description?: string | null;
 }
 
 export interface HomeTestimonial {

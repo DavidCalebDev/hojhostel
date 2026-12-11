@@ -52,7 +52,7 @@ export default function Footer() {
       .then((data) => {
         if (data && typeof data === "object") setSettings(data);
       })
-      .catch(() => {});
+      .catch(() => { });
 
     fetch("/api/listings")
       .then((r) => r.json())
@@ -71,14 +71,14 @@ export default function Footer() {
                   l.status === "MAINTENANCE"
                     ? "Maintenance"
                     : open > 0
-                    ? `${open} open`
-                    : "Full",
+                      ? `${open} open`
+                      : "Full",
               };
             })
           );
         }
       })
-      .catch(() => {});
+      .catch(() => { });
   }, []);
 
   useEffect(() => {
@@ -106,7 +106,7 @@ export default function Footer() {
   const liveAvailabilityReply =
     helperListings.length > 0
       ? helperListings.map((r) => `${r.title}: ${r.statusText}`).join(" · ") +
-        ". Availability changes often, so confirm on WhatsApp before you visit."
+      ". Availability changes often, so confirm on WhatsApp before you visit."
       : "7 Bed Spaces: 5 open · 14 Bed Spaces: 11 open · Single Room A: Full · Single Room B: 1 open. Availability changes often, so confirm on WhatsApp before you visit.";
 
   const quickQA: Record<string, string> = {
