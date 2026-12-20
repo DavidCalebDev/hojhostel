@@ -12,7 +12,11 @@ import {
   ChevronDown,
   ChevronUp,
   Sparkles,
+  Building2,
+  Check,
+  Eye,
 } from "lucide-react";
+import type { HouseAudienceSummary, HouseRecipientPreview } from "@/lib/broadcast-audience";
 
 interface AudienceCounts {
   activeCount: number;
@@ -25,10 +29,12 @@ interface AudienceCounts {
 export default function BroadcastClient({
   initialHistory,
   audienceCounts,
+  houseAudiences,
   defaultTemplateName,
 }: {
   initialHistory: any[];
   audienceCounts: AudienceCounts;
+  houseAudiences: HouseAudienceSummary[];
   defaultTemplateName: string;
 }) {
   const [history, setHistory] = useState(initialHistory);
@@ -41,12 +47,44 @@ export default function BroadcastClient({
   const [showAdvanced, setShowAdvanced] = useState(false);
   const [message, setMessage] = useState("");
   const [audience, setAudience] = useState("ACTIVE_RESIDENTS");
+  const [selectedHouseIds, setSelectedHouseIds] = useState<string[]>([]);
+  const [includeOverdue, setIncludeOverdue] = useState(false);
+  const [showHouseRecipients, setShowHouseRecipients] = useState(false);
   const [customNumbers, setCustomNumbers] = useState("");
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [feedback, setFeedback] = useState<{
     type: "success" | "warning" | "error";
     msg: string;
   } | null>(null);
+
+  const selectedHouses = houseAudiences.filter((h) => selectedHouseIds.includes(h.id));
+
+  // Deduplicate by normalized WhatsApp number just like the backend
+  const houseRecipientList = (() => {
+    const seenPhones = new Set<string>();
+    const valid: (HouseRecipientPreview & { houseName: string })[] = [];
+    const invalid: (HouseRecipientPreview & { houseName: string })[] = [];
+
+    for (const house of selectedHouses) {
+      for (const r of house.recipients) {
+        if (!includeOverdue && r.status === "OVERDUE") continue;
+        if (!r.normalizedPhone) {
+          invalid.push({ ...r, houseName: house.name });
+          continue;
+        }
+        if (seenPhones.has(r.normalizedPhone)) continue;
+        seenPhones.add(r.normalizedPhone);
+        valid.push({ ...r, houseName: house.name });
+      }
+    }
+    return { valid, invalid };
+  })();
+
+  const toggleHouseSelection = (houseId: string) => {
+    setSelectedHouseIds((prev) =>
+      prev.includes(houseId) ? prev.filter((id) => id !== houseId) : [...prev, houseId]
+    );
+  };
 
   const handleSend = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -65,6 +103,8 @@ export default function BroadcastClient({
               : undefined,
           message: messageType !== "RAW_TEMPLATE" ? message : undefined,
           targetAudience: audience,
+          houseIds: audience === "BY_HOUSE" ? selectedHouseIds : undefined,
+          includeOverdue: audience === "BY_HOUSE" ? includeOverdue : undefined,
           customNumbers: audience === "CUSTOM_NUMBERS" ? customNumbers : undefined,
         }),
       });
@@ -77,24 +117,29 @@ export default function BroadcastClient({
         setHistory(data.data.history);
       }
 
+      const houseSuffix =
+        Array.isArray(data.data?.targetHouseNames) && data.data.targetHouseNames.length > 0
+          ? ` (${data.data.targetHouseNames.join(", ")})`
+          : "";
+
       if (data.data.sent === 0 && data.data.failed > 0) {
         setFeedback({
           type: "error",
-          msg: `0 of ${data.data.total} messages sent. Meta API Error: ${
+          msg: `0 of ${data.data.total} messages sent${houseSuffix}. Meta API Error: ${
             data.data.sampleError || "Check if your Meta template is Active."
           }`,
         });
       } else if (data.data.failed > 0) {
         setFeedback({
           type: "warning",
-          msg: `Sent to ${data.data.sent} of ${data.data.total} recipients (${
+          msg: `Sent to ${data.data.sent} of ${data.data.total} recipients${houseSuffix} (${
             data.data.failed
           } failed: ${data.data.sampleError || "see history"}).`,
         });
       } else {
         setFeedback({
           type: "success",
-          msg: `Broadcast delivered to ${data.data.sent} out of ${data.data.total} recipients!`,
+          msg: `Broadcast delivered to ${data.data.sent} out of ${data.data.total} recipients${houseSuffix}!`,
         });
         if (messageType !== "RAW_TEMPLATE") setMessage("");
       }
@@ -108,7 +153,8 @@ export default function BroadcastClient({
   const isDisabled =
     isSubmitting ||
     (messageType === "RAW_TEMPLATE" ? !templateName.trim() : !message.trim()) ||
-    (audience === "CUSTOM_NUMBERS" && !customNumbers.trim());
+    (audience === "CUSTOM_NUMBERS" && !customNumbers.trim()) ||
+    (audience === "BY_HOUSE" && houseRecipientList.valid.length === 0);
 
   return (
     <div>
@@ -184,6 +230,9 @@ export default function BroadcastClient({
                     <option value="ACTIVE_RESIDENTS">
                       Active Residents ({audienceCounts.activeCount})
                     </option>
+                    <option value="BY_HOUSE">
+                      Specific House(s) — House-by-House ({houseAudiences.length} houses)
+                    </option>
                     <option value="CHECKED_OUT_RESIDENTS">
                       Checked-Out / Former Residents ({audienceCounts.checkedOutCount})
                     </option>
@@ -201,6 +250,185 @@ export default function BroadcastClient({
                     <option value="CUSTOM_NUMBERS">Custom Phone Numbers (Manual Entry)</option>
                   </select>
                 </div>
+
+                {audience === "BY_HOUSE" && (
+                  <div className="p-4 rounded-2xl bg-[#f7f1ea] border border-[#ddd3c6] space-y-4">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div>
+                        <span className="text-xs font-bold uppercase tracking-wider text-[#111111] flex items-center gap-1.5">
+                          <Building2 size={14} className="text-[#E04600]" /> Select House(s)
+                        </span>
+                        <p className="text-xs text-[#57534e] mt-0.5">
+                          Choose one or more properties (e.g. for estate gate codes or house notices).
+                        </p>
+                      </div>
+                      <div className="flex items-center gap-2 text-xs font-semibold">
+                        <button
+                          type="button"
+                          onClick={() => setSelectedHouseIds(houseAudiences.map((h) => h.id))}
+                          className="px-2.5 py-1 rounded-lg bg-white border border-[#ddd3c6] hover:border-[#111111] text-[#111111]"
+                        >
+                          Select all
+                        </button>
+                        {selectedHouseIds.length > 0 && (
+                          <button
+                            type="button"
+                            onClick={() => setSelectedHouseIds([])}
+                            className="px-2.5 py-1 rounded-lg bg-white border border-[#ddd3c6] hover:border-[#111111] text-[#57534e]"
+                          >
+                            Clear
+                          </button>
+                        )}
+                      </div>
+                    </div>
+
+                    {houseAudiences.length === 0 ? (
+                      <p className="text-xs text-[#57534e] py-2">
+                        No active houses found. Add houses in Admin &gt; Listings first.
+                      </p>
+                    ) : (
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                        {houseAudiences.map((house) => {
+                          const isSelected = selectedHouseIds.includes(house.id);
+                          return (
+                            <button
+                              key={house.id}
+                              type="button"
+                              onClick={() => toggleHouseSelection(house.id)}
+                              className={`text-left p-3.5 rounded-xl border transition-all flex items-start justify-between gap-3 ${
+                                isSelected
+                                  ? "bg-[#111111] border-[#111111] text-white shadow-sm"
+                                  : "bg-white border-[#ddd3c6] text-[#1c1917] hover:border-[#111111]"
+                              }`}
+                            >
+                              <div className="min-w-0">
+                                <div className="font-bold text-sm truncate">{house.name}</div>
+                                <div
+                                  className={`text-xs truncate mt-0.5 ${
+                                    isSelected ? "text-white/75" : "text-[#57534e]"
+                                  }`}
+                                >
+                                  {house.location}
+                                </div>
+                                <div className="flex flex-wrap items-center gap-1.5 mt-2">
+                                  <span
+                                    className={`text-[11px] font-bold px-2 py-0.5 rounded-full ${
+                                      isSelected
+                                        ? "bg-[#FF5A00] text-white"
+                                        : "bg-[#FFF6E5] text-[#854400] border border-[#FFD166]"
+                                    }`}
+                                  >
+                                    {house.activeCount} active
+                                  </span>
+                                  {house.overdueCount > 0 && (
+                                    <span
+                                      className={`text-[11px] font-semibold px-2 py-0.5 rounded-full ${
+                                        isSelected
+                                          ? "bg-white/15 text-white"
+                                          : "bg-amber-50 text-amber-800 border border-amber-200"
+                                      }`}
+                                    >
+                                      +{house.overdueCount} overdue
+                                    </span>
+                                  )}
+                                </div>
+                              </div>
+                              <span
+                                className={`w-5 h-5 rounded-md border flex items-center justify-center shrink-0 mt-0.5 ${
+                                  isSelected
+                                    ? "bg-[#FF5A00] border-[#FF5A00] text-white"
+                                    : "border-[#ddd3c6] bg-[#f7f1ea]"
+                                }`}
+                              >
+                                {isSelected && <Check size={13} />}
+                              </span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    )}
+
+                    <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-[#ddd3c6]">
+                      <label className="inline-flex items-center gap-2 text-xs font-semibold text-[#1c1917] cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={includeOverdue}
+                          onChange={(e) => setIncludeOverdue(e.target.checked)}
+                          className="accent-[#111111] w-4 h-4"
+                        />
+                        Include overdue residents
+                      </label>
+
+                      <div className="flex items-center gap-3 text-xs">
+                        <span className="font-bold text-[#111111]">
+                          {houseRecipientList.valid.length} recipient
+                          {houseRecipientList.valid.length === 1 ? "" : "s"} ready
+                        </span>
+                        {(houseRecipientList.valid.length > 0 ||
+                          houseRecipientList.invalid.length > 0) && (
+                          <button
+                            type="button"
+                            onClick={() => setShowHouseRecipients((v) => !v)}
+                            className="inline-flex items-center gap-1 font-semibold text-[#E04600] hover:underline"
+                          >
+                            <Eye size={13} />
+                            {showHouseRecipients ? "Hide list" : "Preview list"}
+                          </button>
+                        )}
+                      </div>
+                    </div>
+
+                    {houseRecipientList.invalid.length > 0 && (
+                      <p className="text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded-xl px-3 py-2">
+                        {houseRecipientList.invalid.length} resident
+                        {houseRecipientList.invalid.length === 1 ? " has" : "s have"} an invalid or
+                        missing WhatsApp number and will be skipped.
+                      </p>
+                    )}
+
+                    {showHouseRecipients && selectedHouses.length > 0 && (
+                      <div className="max-h-48 overflow-y-auto bg-white border border-[#ddd3c6] rounded-xl divide-y divide-[#ddd3c6]/60">
+                        {houseRecipientList.valid.map((r) => (
+                          <div
+                            key={r.id}
+                            className="px-3 py-2 flex items-center justify-between gap-2 text-xs"
+                          >
+                            <div className="min-w-0">
+                              <span className="font-semibold text-[#111111]">{r.name}</span>
+                              <span className="text-[#57534e] ml-2">
+                                {r.houseName} · {r.unitLabel}
+                              </span>
+                            </div>
+                            <div className="flex items-center gap-2 shrink-0">
+                              {r.status === "OVERDUE" && (
+                                <span className="px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 font-bold text-[10px]">
+                                  OVERDUE
+                                </span>
+                              )}
+                              <span className="font-mono text-[#57534e]">{r.phone}</span>
+                            </div>
+                          </div>
+                        ))}
+                        {houseRecipientList.invalid.map((r) => (
+                          <div
+                            key={`inv-${r.id}`}
+                            className="px-3 py-2 flex items-center justify-between gap-2 text-xs bg-red-50/50"
+                          >
+                            <div className="min-w-0">
+                              <span className="font-semibold text-red-900">{r.name}</span>
+                              <span className="text-red-700 ml-2">
+                                {r.houseName} · Invalid phone ({r.phone || "empty"})
+                              </span>
+                            </div>
+                            <span className="text-[10px] font-bold text-red-700 shrink-0">
+                              SKIPPED
+                            </span>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                )}
 
                 {audience === "CUSTOM_NUMBERS" && (
                   <div>

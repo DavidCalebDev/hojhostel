@@ -9,6 +9,7 @@ import {
   sendWhatsAppText,
   sleep,
 } from "@/lib/whatsapp-cloud";
+import { getResidentsForHouses } from "@/lib/broadcast-audience";
 
 export const maxDuration = 60;
 
@@ -83,7 +84,15 @@ export async function POST(req: NextRequest) {
     }
 
     const body = await req.json();
-    const { message, templateName, type, targetAudience, customNumbers } = body;
+    const {
+      message,
+      templateName,
+      type,
+      targetAudience,
+      customNumbers,
+      houseIds,
+      includeOverdue,
+    } = body;
 
     const effectiveType = type || "TEMPLATE_MESSAGE";
 
@@ -105,8 +114,35 @@ export async function POST(req: NextRequest) {
 
     // Fetch target audience with exact filtering (never silently fall back to wrong groups)
     let rawNumbers: { phone: string; name: string; residentId?: string }[] = [];
+    let targetHouseNames: string[] = [];
 
-    if (targetAudience === "CUSTOM_NUMBERS" && customNumbers) {
+    if (targetAudience === "BY_HOUSE") {
+      const requestedHouseIds = Array.isArray(houseIds)
+        ? houseIds.map((id: unknown) => String(id || "").trim()).filter(Boolean)
+        : [];
+
+      if (requestedHouseIds.length === 0) {
+        return NextResponse.json(
+          { error: "Please select at least one house to broadcast to." },
+          { status: 400 }
+        );
+      }
+
+      const houseResult = await getResidentsForHouses(
+        requestedHouseIds,
+        Boolean(includeOverdue)
+      );
+
+      if (houseResult.houses.length === 0) {
+        return NextResponse.json(
+          { error: "No matching houses found for the selected IDs." },
+          { status: 404 }
+        );
+      }
+
+      targetHouseNames = houseResult.houses.map((h) => h.name);
+      rawNumbers = houseResult.recipients;
+    } else if (targetAudience === "CUSTOM_NUMBERS" && customNumbers) {
       const parsed = String(customNumbers)
         .split(/[\n,]+/)
         .map((s) => s.trim())
@@ -296,6 +332,7 @@ export async function POST(req: NextRequest) {
         sent: sentCount,
         failed: failCount,
         total: recipientsList.length,
+        targetHouseNames,
         sampleError,
         history,
       },

@@ -2,6 +2,7 @@ import { getServerSession } from "next-auth";
 import { authOptions } from "@/lib/auth";
 import { redirect } from "next/navigation";
 import { prisma } from "@/lib/prisma";
+import { getHouseAudienceSummaries } from "@/lib/broadcast-audience";
 import BroadcastClient from "./BroadcastClient";
 
 export const dynamic = "force-dynamic";
@@ -21,6 +22,7 @@ export default async function BroadcastPage() {
     allResidentsCount,
     bookingsCount,
     templateSetting,
+    houseAudiences,
   ] = await Promise.all([
     prisma.broadcast.findMany({
       orderBy: { createdAt: "desc" },
@@ -36,6 +38,7 @@ export default async function BroadcastPage() {
     prisma.resident.count(),
     prisma.booking.count(),
     prisma.setting.findUnique({ where: { key: "whatsapp_broadcast_template" } }),
+    getHouseAudienceSummaries(),
   ]);
 
   const formattedHistory = broadcasts.map((b) => {
@@ -101,6 +104,7 @@ export default async function BroadcastPage() {
           allResidentsCount,
           bookingsCount,
         }}
+        houseAudiences={houseAudiences}
         defaultTemplateName={activeTemplateName}
       />
     </div>
